@@ -18,7 +18,7 @@ import java.util.Map;
 
 /** FajneJava - launcher Minecraft dla fajnemc.pl. */
 public final class Main extends JFrame {
-    public static final String VERSION = "2.0.0";
+    public static final String VERSION = "2.0.1";
 
     private final Settings settings = Settings.load();
     private Instance current = Instance.get(settings.instance);
@@ -1340,6 +1340,10 @@ public final class Main extends JFrame {
         System.out.println("Shadery: " + sh.stream().limit(4).map(Modrinth.Hit::title).toList());
         List<String> shGot = Modrinth.installShader(def, sh.get(0).id());
         System.out.println("Zainstalowano shader + Iris/Sodium: " + shGot);
+        long irisCopies;
+        try (var st = Files.list(def.mods())) { irisCopies = st.filter(x -> x.getFileName().toString().startsWith("iris-")).count(); }
+        System.out.println("Kopii Iris w modach: " + irisCopies);
+        if (irisCopies > 1) throw new IllegalStateException("Zdublowany Iris");
         List<Modrinth.Hit> packs = Modrinth.search(Modrinth.Type.MODPACK, "", null, 0);
         System.out.println("Modpacki: " + packs.stream().limit(4).map(Modrinth.Hit::title).toList());
         Instance kp = Modrinth.installModpack(Modrinth.KEO, "Keo Optimized", (t, f) -> {});

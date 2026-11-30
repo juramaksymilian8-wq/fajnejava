@@ -272,6 +272,25 @@ public final class Modrinth {
         } finally {
             ex.shutdownNow();
         }
+        // zapamiętaj, które projekty Modrinth przyszły z paczki (żeby nie dublować np. Iris/Sodium)
+        Map<String, Object> idx = index(inst);
+        java.util.regex.Pattern pid = java.util.regex.Pattern.compile("/data/([A-Za-z0-9]{8})/versions/");
+        for (Object[] t : todo) {
+            java.util.regex.Matcher m = pid.matcher((String) t[0]);
+            Path out = (Path) t[1];
+            String rel = root.relativize(out).toString().replace('\\', '/');
+            if (!m.find() || !(rel.startsWith("mods/") || rel.startsWith("shaderpacks/"))) continue;
+            String projectId = m.group(1);
+            Map<String, Object> old = idx.containsKey(projectId) ? Json.obj(idx, projectId) : null;
+            String oldFile = old == null ? null : Json.str(old, "file");
+            String newFile = out.getFileName().toString();
+            if (oldFile != null && !oldFile.equals(newFile)) Files.deleteIfExists(out.getParent().resolve(oldFile));
+            Map<String, Object> e = new LinkedHashMap<>();
+            e.put("file", newFile);
+            e.put("type", rel.startsWith("shaderpacks/") ? "shader" : "mod");
+            idx.put(projectId, e);
+        }
+        saveIndex(inst, idx);
         p.update("Kopiuję ustawienia modpacka…", 0.93);
         for (String prefix : new String[]{"overrides/", "client-overrides/"}) {
             var entries = zip.entries();
