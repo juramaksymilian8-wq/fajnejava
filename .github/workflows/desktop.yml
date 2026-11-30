@@ -48,6 +48,15 @@ jobs:
       - name: Test instalacji (pobiera Minecraft 1.20.2, Fabric, Javę 17)
         run: java -Dfajnejava.dir="$RUNNER_TEMP/fjtest" -jar input/fajnejava.jar --selftest
 
+      - name: Zrzuty ekranu
+        continue-on-error: true
+        run: |
+          mkdir -p out
+          J="java -Dfajnejava.dir=$RUNNER_TEMP/fjtest -cp input/fajnejava.jar;input/flatlaf.jar"
+          $J -Dfajnejava.page=1 -Dfajnejava.browse=true -Dfajnejava.shot=out/podglad-mody-modrinth.png pl.fajnejava.Main
+          $J -Dfajnejava.page=0 -Dfajnejava.shot=out/podglad-graj.png pl.fajnejava.Main
+          ls -la out
+
       - name: Instalator .exe
         continue-on-error: true
         run: |

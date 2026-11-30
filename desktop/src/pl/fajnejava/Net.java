@@ -23,7 +23,7 @@ public final class Net {
             .followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(Duration.ofSeconds(20))
             .build();
-    private static final String UA = "FajneJava/" + Main.VERSION;
+    private static final String UA = "juramaksymilian8-wq/fajnejava/" + Main.VERSION + " (github.com/juramaksymilian8-wq/fajnejava)";
 
     private Net() {}
 

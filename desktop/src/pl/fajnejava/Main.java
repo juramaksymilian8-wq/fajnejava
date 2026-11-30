@@ -18,7 +18,7 @@ import java.util.Map;
 
 /** FajneJava - launcher Minecraft dla fajnemc.pl. */
 public final class Main extends JFrame {
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.1.0";
 
     private final Settings settings = Settings.load();
     private Account account = Account.load();
@@ -90,6 +90,22 @@ public final class Main extends JFrame {
         int start = 0;
         try { start = Integer.parseInt(System.getProperty("fajnejava.page", "0")); } catch (Exception ignored) {}
         select(start);
+        if (Boolean.getBoolean("fajnejava.browse")) showModsTab(true);
+        String shot = System.getProperty("fajnejava.shot");
+        if (shot != null) {
+            Timer t = new Timer(12000, e -> {
+                try {
+                    BufferedImage img = new BufferedImage(getContentPane().getWidth(), getContentPane().getHeight(), BufferedImage.TYPE_INT_RGB);
+                    Graphics2D g = img.createGraphics();
+                    getContentPane().paint(g);
+                    g.dispose();
+                    ImageIO.write(img, "png", new File(shot));
+                } catch (Exception ex) { ex.printStackTrace(); }
+                System.exit(0);
+            });
+            t.setRepeats(false);
+            t.start();
+        }
     }
 
     // ================================================================= menu boczne
@@ -411,6 +427,16 @@ public final class Main extends JFrame {
 
     // ================================================================= Mody
 
+    private final CardLayout modsCards = new CardLayout();
+    private final JPanel modsBody = new JPanel(modsCards);
+    private final JPanel browseList = new JPanel();
+    private final JTextField searchField = new JTextField();
+    private final JLabel browseStatus = Theme.label(" ", Font.PLAIN, 12.5f, Theme.MUTED);
+    private final java.util.Map<String, Image> iconCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private int browseOffset = 0;
+    private boolean browseTab = false;
+    private JPanel modsTabs;
+
     private JComponent modsPage() {
         JPanel page = new JPanel(new BorderLayout(0, 14));
         page.setOpaque(false);
@@ -420,22 +446,213 @@ public final class Main extends JFrame {
         JPanel titles = new JPanel(new GridLayout(2, 1));
         titles.setOpaque(false);
         titles.add(Theme.label("Mody", Font.BOLD, 24f, Theme.TEXT));
-        titles.add(Theme.label("Włączaj i wyłączaj mody. Własne mody: Fabric 1.20.2.", Font.PLAIN, 13f, Theme.MUTED));
+        titles.add(Theme.label("Mody dla Fabric 1.20.2 z Modrinth - jednym kliknięciem.", Font.PLAIN, 13f, Theme.MUTED));
         head.add(titles, BorderLayout.CENTER);
-        head.add(Theme.row(8,
-                new Theme.Btn("Odśwież", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f, this::reloadMods),
-                new Theme.Btn("Otwórz folder modów", Theme.ACCENT, Theme.ACCENT_HOVER, Color.WHITE, 12, 13f,
-                        () -> openFolder(Dirs.GAME.resolve("mods")))), BorderLayout.EAST);
+        modsTabs = Theme.row(6);
+        head.add(modsTabs, BorderLayout.EAST);
+        rebuildModsTabs();
         page.add(head, BorderLayout.NORTH);
+
+        // --- zainstalowane
+        JPanel installed = new JPanel(new BorderLayout(0, 10));
+        installed.setOpaque(false);
+        installed.add(Theme.row(8,
+                new Theme.Btn("Odśwież", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f, this::reloadMods),
+                new Theme.Btn("Otwórz folder modów", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f,
+                        () -> openFolder(Dirs.GAME.resolve("mods")))), BorderLayout.NORTH);
         modsList.setOpaque(false);
         modsList.setLayout(new BoxLayout(modsList, BoxLayout.Y_AXIS));
-        JScrollPane sp = new JScrollPane(modsList);
+        installed.add(scroll(modsList), BorderLayout.CENTER);
+        modsBody.setOpaque(false);
+        modsBody.add(installed, "installed");
+
+        // --- przeglądaj Modrinth
+        JPanel browse = new JPanel(new BorderLayout(0, 10));
+        browse.setOpaque(false);
+        JPanel bar = new JPanel(new BorderLayout(8, 0));
+        bar.setOpaque(false);
+        searchField.putClientProperty("JTextField.placeholderText", "Szukaj modów, np. sodium, minimapa, shadery…");
+        searchField.putClientProperty("JTextField.showClearButton", true);
+        searchField.setPreferredSize(new Dimension(0, 36));
+        searchField.addActionListener(e -> search(true));
+        bar.add(searchField, BorderLayout.CENTER);
+        bar.add(new Theme.Btn("Szukaj", Theme.ACCENT, Theme.ACCENT_HOVER, Color.WHITE, 12, 13.5f, () -> search(true)), BorderLayout.EAST);
+        JPanel top = new JPanel(new BorderLayout(0, 6));
+        top.setOpaque(false);
+        top.add(bar, BorderLayout.NORTH);
+        top.add(browseStatus, BorderLayout.SOUTH);
+        browse.add(top, BorderLayout.NORTH);
+        browseList.setOpaque(false);
+        browseList.setLayout(new BoxLayout(browseList, BoxLayout.Y_AXIS));
+        browse.add(scroll(browseList), BorderLayout.CENTER);
+        modsBody.add(browse, "browse");
+
+        page.add(modsBody, BorderLayout.CENTER);
+        return page;
+    }
+
+    private void rebuildModsTabs() {
+        modsTabs.removeAll();
+        modsTabs.add(new Theme.Btn("Zainstalowane", browseTab ? Theme.CARD : Theme.ACCENT, browseTab ? Theme.CARD_HOVER : Theme.ACCENT_HOVER,
+                browseTab ? Theme.MUTED : Color.WHITE, 12, 13f, () -> showModsTab(false)));
+        modsTabs.add(new Theme.Btn("Przeglądaj Modrinth", browseTab ? Theme.ACCENT : Theme.CARD, browseTab ? Theme.ACCENT_HOVER : Theme.CARD_HOVER,
+                browseTab ? Color.WHITE : Theme.MUTED, 12, 13f, () -> showModsTab(true)));
+        modsTabs.revalidate();
+        modsTabs.repaint();
+    }
+
+    private void showModsTab(boolean browse) {
+        browseTab = browse;
+        rebuildModsTabs();
+        modsCards.show(modsBody, browse ? "browse" : "installed");
+        if (browse && browseList.getComponentCount() == 0) search(true);
+        if (!browse) reloadMods();
+    }
+
+    private static JScrollPane scroll(JComponent c) {
+        JPanel holder = new JPanel(new BorderLayout());
+        holder.setOpaque(false);
+        holder.add(c, BorderLayout.NORTH);
+        JScrollPane sp = new JScrollPane(holder);
         sp.setOpaque(false);
         sp.getViewport().setOpaque(false);
         sp.setBorder(null);
-        sp.getVerticalScrollBar().setUnitIncrement(16);
-        page.add(sp, BorderLayout.CENTER);
-        return page;
+        sp.getVerticalScrollBar().setUnitIncrement(18);
+        return sp;
+    }
+
+    private void search(boolean fresh) {
+        if (fresh) { browseOffset = 0; browseList.removeAll(); browseList.revalidate(); browseList.repaint(); }
+        String q = searchField.getText().trim();
+        browseStatus.setForeground(Theme.MUTED);
+        browseStatus.setText(q.isEmpty() ? "Najpopularniejsze mody dla Fabric 1.20.2…" : "Szukam „" + q + "”…");
+        int offset = browseOffset;
+        new Thread(() -> {
+            try {
+                List<Modrinth.Hit> hits = Modrinth.search(q, offset);
+                SwingUtilities.invokeLater(() -> {
+                    // usuń stary przycisk "Pokaż więcej"
+                    int n = browseList.getComponentCount();
+                    if (n > 0 && browseList.getComponent(n - 1) instanceof JPanel last && "more".equals(last.getName())) browseList.remove(n - 1);
+                    for (Modrinth.Hit h : hits) { browseList.add(modCard(h)); browseList.add(Box.createVerticalStrut(8)); }
+                    browseOffset += hits.size();
+                    if (hits.size() == 20) {
+                        JPanel more = Theme.row(0, new Theme.Btn("Pokaż więcej", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f, () -> search(false)));
+                        more.setName("more");
+                        more.setAlignmentX(LEFT_ALIGNMENT);
+                        browseList.add(more);
+                    }
+                    browseStatus.setText(browseOffset == 0 ? "Nic nie znaleziono dla Fabric 1.20.2." :
+                            (q.isEmpty() ? "Najpopularniejsze mody" : "Wyniki dla „" + q + "”") + " · Fabric 1.20.2 · źródło: modrinth.com");
+                    browseList.revalidate();
+                    browseList.repaint();
+                });
+            } catch (Exception e) {
+                SwingUtilities.invokeLater(() -> {
+                    browseStatus.setForeground(Theme.RED);
+                    browseStatus.setText("Nie udało się połączyć z Modrinth: " + e.getMessage());
+                });
+            }
+        }, "modrinth-search").start();
+    }
+
+    private JComponent modCard(Modrinth.Hit h) {
+        Theme.Card c = new Theme.Card(16);
+        c.setLayout(new BorderLayout(14, 0));
+        c.setAlignmentX(LEFT_ALIGNMENT);
+        c.setMaximumSize(new Dimension(Integer.MAX_VALUE, 84));
+        c.setPreferredSize(new Dimension(100, 84));
+        JComponent icon = new JComponent() {
+            @Override public Dimension getPreferredSize() { return new Dimension(52, 52); }
+            @Override protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0.create(); Theme.aa(g);
+                int y = (getHeight() - 52) / 2;
+                Image img = h.iconUrl() == null ? null : iconCache.get(h.iconUrl());
+                g.setClip(new java.awt.geom.RoundRectangle2D.Float(0, y, 52, 52, 14, 14));
+                if (img != null) g.drawImage(img, 0, y, 52, 52, null);
+                else {
+                    g.setColor(Theme.CARD_HOVER); g.fillRect(0, y, 52, 52);
+                    g.setColor(Theme.MUTED); g.setFont(Theme.font(Font.BOLD, 20f));
+                    String t = h.title().substring(0, 1).toUpperCase();
+                    FontMetrics fm = g.getFontMetrics();
+                    g.drawString(t, (52 - fm.stringWidth(t)) / 2, y + (52 - fm.getHeight()) / 2 + fm.getAscent());
+                }
+                g.dispose();
+            }
+        };
+        if (h.iconUrl() != null && !iconCache.containsKey(h.iconUrl())) {
+            new Thread(() -> {
+                try {
+                    BufferedImage img = ImageIO.read(URI.create(h.iconUrl()).toURL());
+                    if (img != null) { iconCache.put(h.iconUrl(), img.getScaledInstance(104, 104, Image.SCALE_SMOOTH)); icon.repaint(); }
+                } catch (Exception ignored) {}
+            }, "icon").start();
+        }
+        c.add(icon, BorderLayout.WEST);
+        JPanel txt = new JPanel();
+        txt.setOpaque(false);
+        txt.setLayout(new BoxLayout(txt, BoxLayout.Y_AXIS));
+        JLabel title = Theme.label("<html><b>" + esc(h.title()) + "</b> <span style='color:#8C8CA0'>od " + esc(h.author()) + "</span></html>",
+                Font.PLAIN, 14.5f, Theme.TEXT);
+        String d = h.description() == null ? "" : h.description();
+        if (d.length() > 120) d = d.substring(0, 117) + "…";
+        txt.add(title);
+        txt.add(Box.createVerticalStrut(3));
+        txt.add(Theme.label(d, Font.PLAIN, 12.5f, Theme.MUTED));
+        txt.add(Box.createVerticalStrut(3));
+        txt.add(Theme.label("⬇ " + Modrinth.formatDownloads(h.downloads()) + " pobrań", Font.PLAIN, 11.5f, Theme.DIM));
+        c.add(txt, BorderLayout.CENTER);
+
+        JPanel right = new JPanel(new GridBagLayout());
+        right.setOpaque(false);
+        boolean inst = Modrinth.isInstalled(h.id());
+        Theme.Btn btn = new Theme.Btn(inst ? "Usuń" : "Zainstaluj",
+                inst ? Theme.CARD_HOVER : Theme.ACCENT, inst ? Theme.RED : Theme.ACCENT_HOVER, Color.WHITE, 12, 13f, null);
+        btn.setPreferredSize(new Dimension(122, 36));
+        Runnable[] act = new Runnable[1];
+        act[0] = () -> {
+            btn.setEnabled(false);
+            boolean installedNow = Modrinth.isInstalled(h.id());
+            btn.setText(installedNow ? "Usuwam…" : "Instaluję…");
+            new Thread(() -> {
+                try {
+                    if (installedNow) {
+                        Modrinth.uninstall(h.id());
+                        SwingUtilities.invokeLater(() -> { btn.setText("Zainstaluj"); btn.setColors(Theme.ACCENT, Theme.ACCENT_HOVER); });
+                    } else {
+                        List<String> files = Modrinth.install(h.id());
+                        SwingUtilities.invokeLater(() -> {
+                            btn.setText("Usuń");
+                            btn.setColors(Theme.CARD_HOVER, Theme.RED);
+                            browseStatus.setForeground(Theme.GREEN);
+                            browseStatus.setText("Zainstalowano: " + String.join(", ", files));
+                        });
+                    }
+                } catch (Exception e) {
+                    SwingUtilities.invokeLater(() -> {
+                        btn.setText(installedNow ? "Usuń" : "Zainstaluj");
+                        browseStatus.setForeground(Theme.RED);
+                        browseStatus.setText(h.title() + ": " + e.getMessage());
+                    });
+                } finally {
+                    SwingUtilities.invokeLater(() -> btn.setEnabled(true));
+                }
+            }, "modrinth-install").start();
+        };
+        setAction(btn, act[0]);
+        right.add(btn);
+        c.add(right, BorderLayout.EAST);
+        return c;
+    }
+
+    private static void setAction(Theme.Btn b, Runnable r) {
+        b.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) { if (b.isEnabled()) r.run(); }
+        });
+    }
+
+    private static String esc(String s) {
+        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private void reloadMods() {
@@ -451,7 +668,7 @@ public final class Main extends JFrame {
         if (files.isEmpty()) {
             Theme.Card c = new Theme.Card(16);
             c.setLayout(new BorderLayout());
-            c.add(Theme.label("Mody pojawią się po pierwszym kliknięciu GRAJ.", Font.PLAIN, 13.5f, Theme.MUTED));
+            c.add(Theme.label("Mody pojawią się po pierwszym kliknięciu GRAJ albo po instalacji z Modrinth.", Font.PLAIN, 13.5f, Theme.MUTED));
             c.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
             c.setAlignmentX(LEFT_ALIGNMENT);
             modsList.add(c);
@@ -480,7 +697,19 @@ public final class Main extends JFrame {
                 }
                 reloadMods();
             });
-            row.add(cb, BorderLayout.EAST);
+            JPanel actions = Theme.row(8, cb);
+            if (!Installer.isBundled(n)) {
+                actions.add(new Theme.Btn("Usuń", Theme.CARD_HOVER, Theme.RED, Theme.TEXT, 10, 12.5f, () -> {
+                    try {
+                        Files.deleteIfExists(f);
+                        Modrinth.forgetFile(n);
+                    } catch (Exception ex) {
+                        JOptionPane.showMessageDialog(this, "Nie można usunąć: " + ex.getMessage());
+                    }
+                    reloadMods();
+                }));
+            }
+            row.add(actions, BorderLayout.EAST);
             modsList.add(row);
             modsList.add(Box.createVerticalStrut(8));
         }
@@ -714,6 +943,17 @@ public final class Main extends JFrame {
         Process p = new ProcessBuilder(s.java.toString().replace("javaw.exe", "java.exe"), "-version").redirectErrorStream(true).start();
         System.out.println(new String(p.getInputStream().readAllBytes()));
         if (p.waitFor() != 0) throw new IllegalStateException("Java nie działa");
+        List<Modrinth.Hit> hits = Modrinth.search("sodium", 0);
+        System.out.println("Modrinth: " + hits.size() + " wyników, pierwszy: " + (hits.isEmpty() ? "-" : hits.get(0).title()));
+        if (hits.isEmpty()) throw new IllegalStateException("Modrinth nic nie zwrócił");
+        List<Modrinth.Hit> popular = Modrinth.search("", 0);
+        System.out.println("Popularne: " + popular.stream().limit(5).map(Modrinth.Hit::title).toList());
+        System.out.println("Instaluję Mod Menu (wymaga zależności)…");
+        List<String> got = Modrinth.install("mOgUt4GM");
+        System.out.println("Zainstalowano: " + got);
+        for (String g : got) if (!Files.exists(Dirs.GAME.resolve("mods").resolve(g))) throw new IllegalStateException("Brak " + g);
+        if (!Modrinth.isInstalled("mOgUt4GM")) throw new IllegalStateException("isInstalled=false");
+        Modrinth.uninstall("mOgUt4GM");
         System.out.println("SELFTEST OK");
         Map.of(); // nic
     }
