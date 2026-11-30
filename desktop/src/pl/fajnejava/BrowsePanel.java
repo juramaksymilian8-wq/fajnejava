@@ -67,7 +67,16 @@ public final class BrowsePanel extends JPanel {
         int off = offset;
         new Thread(() -> {
             try {
-                List<Modrinth.Hit> hits = Modrinth.search(type, q, mc, off);
+                Instance in = instance.get();
+                if (type != Modrinth.Type.MODPACK && !in.modded()) {
+                    SwingUtilities.invokeLater(() -> msg("Wersja „" + in.name + "” jest bez modów (vanilla). Utwórz wersję z Fabric na ekranie Graj.", Theme.MUTED));
+                    return;
+                }
+                if (type == Modrinth.Type.SHADER && !"fabric".equals(in.loader)) {
+                    SwingUtilities.invokeLater(() -> msg("Shadery (Iris) działają z Fabric 1.16+. Wybierz nowszą wersję gry.", Theme.MUTED));
+                    return;
+                }
+                List<Modrinth.Hit> hits = Modrinth.search(type, q, mc, type == Modrinth.Type.MODPACK ? null : in.modrinthLoader(), off);
                 SwingUtilities.invokeLater(() -> {
                     int n = list.getComponentCount();
                     if (n > 0 && list.getComponent(n - 1) instanceof JPanel last && "more".equals(last.getName())) list.remove(n - 1);
@@ -79,7 +88,7 @@ public final class BrowsePanel extends JPanel {
                         more.setAlignmentX(LEFT_ALIGNMENT);
                         list.add(more);
                     }
-                    String where = mc == null ? "Fabric" : "Fabric " + mc + " (" + instance.get().name + ")";
+                    String where = mc == null ? "Fabric" : Instance.loaderLabel(in.loader) + " " + mc + " (" + in.name + ")";
                     msg(offset == 0 ? "Nic nie znaleziono dla " + where + "." :
                             (q.isEmpty() ? "Najpopularniejsze" : "Wyniki dla „" + q + "”") + " · " + where + " · modrinth.com", Theme.MUTED);
                     list.revalidate();

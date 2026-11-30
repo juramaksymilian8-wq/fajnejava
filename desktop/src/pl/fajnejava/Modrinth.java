@@ -26,6 +26,7 @@ public final class Modrinth {
     public static final String IRIS = "YL57xq9U";
     public static final String SODIUM = "AANobbMI";
     public static final String KEO = "keo-optimized";
+    public static final String LEGACY_FABRIC_API = "legacy-fabric-api";
 
     public enum Type {
         MOD("mod", "fabric"), MODPACK("modpack", "fabric"), SHADER("shader", "iris");
@@ -42,7 +43,12 @@ public final class Modrinth {
     // ------------------------------------------------------------ wyszukiwanie
 
     public static List<Hit> search(Type type, String query, String mc, int offset) throws IOException {
-        StringBuilder f = new StringBuilder("[[\"project_type:" + type.projectType + "\"],[\"categories:" + type.category + "\"]");
+        return search(type, query, mc, null, offset);
+    }
+
+    public static List<Hit> search(Type type, String query, String mc, String loader, int offset) throws IOException {
+        String cat = type == Type.SHADER || loader == null ? type.category : loader;
+        StringBuilder f = new StringBuilder("[[\"project_type:" + type.projectType + "\"],[\"categories:" + cat + "\"]");
         if (mc != null) f.append(",[\"versions:").append(mc).append("\"]");
         f.append("]");
         String url = API + "/search?limit=20&offset=" + offset + "&index=" + (query.isBlank() ? "downloads" : "relevance")
@@ -102,6 +108,7 @@ public final class Modrinth {
     public static List<String> installShader(Instance inst, String projectId) throws IOException {
         List<String> done = new ArrayList<>();
         install(inst, projectId, new HashSet<>(), done, true, Type.SHADER);
+        if (!"fabric".equals(inst.loader)) throw new IOException("Shadery (Iris) działają tylko z Fabric.");
         if (!isInstalled(inst, IRIS)) done.addAll(install(inst, IRIS));
         if (!isInstalled(inst, SODIUM)) done.addAll(install(inst, SODIUM));
         return done;
@@ -110,9 +117,11 @@ public final class Modrinth {
     private static void install(Instance inst, String projectId, Set<String> seen, List<String> done, boolean top, Type type) throws IOException {
         if (!seen.add(projectId)) return;
         if (projectId.equals(FABRIC_API) && inst.bundled) return; // już w paczce FajneJava
+        if (projectId.equals(FABRIC_API) && "legacy-fabric".equals(inst.loader)) projectId = LEGACY_FABRIC_API;
         Map<String, Object> idx = index(inst);
         if (!top && idx.containsKey(projectId) && Files.exists(targetDir(inst, idx, projectId).resolve(Json.str(Json.obj(idx, projectId), "file")))) return;
-        Map<String, Object> v = bestVersion(projectId, inst.mc, type == Type.SHADER ? null : "fabric");
+        if (!inst.modded()) throw new IOException("Ta wersja jest bez modów (vanilla). Utwórz wersję z Fabric.");
+        Map<String, Object> v = bestVersion(projectId, inst.mc, type == Type.SHADER ? null : inst.modrinthLoader());
         if (v == null && type == Type.SHADER) v = bestVersion(projectId, null, null); // shadery zwykle działają na wielu wersjach
         if (v == null) throw new IOException("Brak wersji dla Fabric " + inst.mc);
         Map<String, Object> file = primaryFile(v);
@@ -214,6 +223,7 @@ public final class Modrinth {
 
     /** Dodaje mody z Keo Optimized (dla wersji instancji) do istniejącej instancji. */
     public static List<String> addKeoOptimized(Instance inst, Progress p) throws Exception {
+        if (!"fabric".equals(inst.loader)) throw new IOException("Keo Optimized działa tylko z Fabric (1.20+).");
         p.update("Szukam Keo Optimized dla " + inst.mc + "…", 0.02);
         Map<String, Object> v = bestVersion(KEO, inst.mc, "fabric");
         if (v == null) throw new IOException("Keo Optimized nie ma wersji dla Minecraft " + inst.mc + ".");

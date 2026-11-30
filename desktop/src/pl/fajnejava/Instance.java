@@ -16,6 +16,7 @@ public final class Instance {
     public String name;
     public String mc;
     public String loaderVersion; // null = najnowszy stabilny
+    public String loader = "fabric"; // fabric | legacy-fabric | vanilla
     public boolean bundled;      // domyślna instancja FajneJava (Easyfajne itd.)
     public String pack;          // nazwa modpacka, jeśli z modpacka
 
@@ -23,7 +24,16 @@ public final class Instance {
     public Path mods() { return dir().resolve("mods"); }
     public Path shaders() { return dir().resolve("shaderpacks"); }
 
-    @Override public String toString() { return name + "  ·  " + mc; }
+    @Override public String toString() { return name + "  ·  " + mc + (loader.equals("fabric") ? "" : loader.equals("vanilla") ? " (vanilla)" : " (Legacy Fabric)"); }
+
+    public boolean modded() { return !"vanilla".equals(loader); }
+
+    /** Nazwa loadera w API Modrinth. */
+    public String modrinthLoader() { return "legacy-fabric".equals(loader) ? "legacy-fabric" : "fabric"; }
+
+    public static String loaderLabel(String l) {
+        return switch (l) { case "legacy-fabric" -> "Legacy Fabric"; case "vanilla" -> "Vanilla (bez modów)"; default -> "Fabric"; };
+    }
 
     public static Instance defaultInstance() {
         Instance i = new Instance();
@@ -54,7 +64,12 @@ public final class Instance {
     }
 
     public static Instance create(String name, String mc, String loaderVersion, String pack) throws Exception {
+        return create(name, mc, "fabric", loaderVersion, pack);
+    }
+
+    public static Instance create(String name, String mc, String loader, String loaderVersion, String pack) throws Exception {
         Instance i = new Instance();
+        i.loader = loader;
         String base = name.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
         if (base.isEmpty()) base = "instancja";
         String id = base;
@@ -78,6 +93,7 @@ public final class Instance {
         m.put("mc", mc);
         m.put("loaderVersion", loaderVersion);
         m.put("pack", pack);
+        m.put("loader", loader);
         Files.createDirectories(dir());
         Files.writeString(dir().resolve("instance.json"), Json.write(m));
     }
@@ -99,6 +115,7 @@ public final class Instance {
             i.mc = Json.str(m, "mc");
             i.loaderVersion = Json.str(m, "loaderVersion");
             i.pack = Json.str(m, "pack");
+            if (Json.str(m, "loader") != null) i.loader = Json.str(m, "loader");
             return i.id == null || i.mc == null ? null : i;
         } catch (Exception e) {
             return null;

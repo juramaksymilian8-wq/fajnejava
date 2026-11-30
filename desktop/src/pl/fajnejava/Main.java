@@ -18,7 +18,7 @@ import java.util.Map;
 
 /** FajneJava - launcher Minecraft dla fajnemc.pl. */
 public final class Main extends JFrame {
-    public static final String VERSION = "2.0.1";
+    public static final String VERSION = "2.1.0";
 
     private final Settings settings = Settings.load();
     private Instance current = Instance.get(settings.instance);
@@ -617,13 +617,13 @@ public final class Main extends JFrame {
         heroSub.setText(current.bundled
                 ? "<html>Gotowa paczka pod <b>fajnemc.pl</b>: Easyfajne (autorynek i auto-skup) + Fabric API.</html>"
                 : "<html>Wersja <b>" + esc(current.name) + "</b> · własne mody, światy i shadery.</html>");
-        heroTag.setText("MINECRAFT " + current.mc + "  ·  FABRIC" + (current.pack != null ? "  ·  " + current.pack.toUpperCase() : ""));
+        heroTag.setText("MINECRAFT " + current.mc + "  ·  " + Instance.loaderLabel(current.loader).toUpperCase() + (current.pack != null ? "  ·  " + current.pack.toUpperCase() : ""));
         int mods = 0;
         try { if (Files.isDirectory(current.mods())) try (var st = Files.list(current.mods())) { mods = (int) st.filter(p -> p.toString().endsWith(".jar")).count(); } }
         catch (Exception ignored) {}
         instanceInfo.setText(current.bundled ? "Easyfajne + Fabric API · " + mods + " modów · serwer fajnemc.pl"
                 : mods + " modów" + (current.pack != null ? " · modpack " + current.pack : ""));
-        modsFor.setText("Mody dla wersji: " + current.name + " (Minecraft " + current.mc + ", Fabric)");
+        modsFor.setText("Mody dla wersji: " + current.name + " (Minecraft " + current.mc + ", " + Instance.loaderLabel(current.loader) + ")");
         if (instanceBox.getSelectedItem() == null || !((Instance) instanceBox.getSelectedItem()).id.equals(current.id)) reloadInstances();
         modBrowse.ensureLoaded(true);
         shaderBrowse.ensureLoaded(true);
@@ -642,10 +642,16 @@ public final class Main extends JFrame {
         root.add(left(Theme.label("Osobny folder z własnymi modami, światami i shaderami.", Font.PLAIN, 12.5f, Theme.MUTED)));
         root.add(Box.createVerticalStrut(14));
         root.add(left(Theme.label("Wersja Minecraft", Font.BOLD, 13f, Theme.TEXT)));
-        JComboBox<String> versions = new JComboBox<>(new String[]{"Ładuję listę…"});
+        JComboBox<Object> versions = new JComboBox<>(new Object[]{"Ładuję listę…"});
+        JComboBox<String> loaderBox = new JComboBox<>();
         versions.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
         versions.setAlignmentX(LEFT_ALIGNMENT);
         root.add(versions);
+        root.add(Box.createVerticalStrut(10));
+        root.add(left(Theme.label("Mody", Font.BOLD, 13f, Theme.TEXT)));
+        loaderBox.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        loaderBox.setAlignmentX(LEFT_ALIGNMENT);
+        root.add(loaderBox);
         root.add(Box.createVerticalStrut(10));
         root.add(left(Theme.label("Nazwa", Font.BOLD, 13f, Theme.TEXT)));
         JTextField name = new JTextField();
@@ -662,14 +668,23 @@ public final class Main extends JFrame {
         Theme.Btn create = new Theme.Btn("Utwórz", Theme.ACCENT, Theme.ACCENT_HOVER, Color.WHITE, 12, 14f, null);
         root.add(left(Theme.row(10, create, st)));
         d.setContentPane(root);
-        d.setSize(460, 400);
+        d.setSize(480, 470);
+        versions.addActionListener(ev -> {
+            Object o = versions.getSelectedItem();
+            loaderBox.removeAllItems();
+            if (o instanceof Installer.VersionOption vo) {
+                for (String l : vo.loaders()) loaderBox.addItem(Instance.loaderLabel(l));
+                keo.setEnabled(vo.loaders().get(0).equals("fabric"));
+                keo.setSelected(keo.isEnabled());
+            }
+        });
         d.setLocationRelativeTo(this);
         new Thread(() -> {
             try {
-                List<String> v = Installer.fabricGameVersions();
+                List<Installer.VersionOption> v = Installer.allVersions();
                 SwingUtilities.invokeLater(() -> {
                     versions.removeAllItems();
-                    for (String x : v) versions.addItem(x);
+                    for (Installer.VersionOption x : v) versions.addItem(x);
                 });
             } catch (Exception e) {
                 SwingUtilities.invokeLater(() -> st.setText("Brak internetu: " + e.getMessage()));
@@ -677,17 +692,20 @@ public final class Main extends JFrame {
         }, "versions").start();
         create.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
-                String mc = (String) versions.getSelectedItem();
-                if (mc == null || mc.startsWith("Ładuję")) return;
+                if (!(versions.getSelectedItem() instanceof Installer.VersionOption vo)) return;
+                String mc = vo.mc();
+                String loader = vo.loaders().get(Math.max(0, loaderBox.getSelectedIndex()));
                 String n = name.getText().trim().isEmpty() ? "Minecraft " + mc : name.getText().trim();
                 create.setEnabled(false);
                 st.setText("Tworzę…");
-                boolean withKeo = keo.isSelected();
+                boolean withKeo = keo.isSelected() && keo.isEnabled() && loader.equals("fabric");
                 new Thread(() -> {
                     try {
-                        Instance i = Instance.create(n, mc, null, null);
-                        SwingUtilities.invokeLater(() -> st.setText("Instaluję Fabric API…"));
-                        Modrinth.install(i, Modrinth.FABRIC_API);
+                        Instance i = Instance.create(n, mc, loader, null, null);
+                        if (i.modded()) {
+                            SwingUtilities.invokeLater(() -> st.setText("Instaluję Fabric API…"));
+                            try { Modrinth.install(i, Modrinth.FABRIC_API); } catch (Exception ignored) {}
+                        }
                         String keoMsg = "";
                         if (withKeo) {
                             try {
@@ -1352,6 +1370,21 @@ public final class Main extends JFrame {
         System.out.println("Wersje Fabric: " + vers.size() + " np. " + vers.subList(0, Math.min(5, vers.size())));
         Installer.Spec s2 = new Installer(kp, (t, f) -> {}, false).install();
         System.out.println("Instancja modpacka gotowa: java=" + s2.java + " main=" + s2.mainClass);
+        List<Installer.VersionOption> all = Installer.allVersions();
+        System.out.println("Wszystkie wersje: " + all.size() + ", najstarsza: " + all.get(all.size() - 1));
+        Instance old = Instance.create("Stara 1.12.2", "1.12.2", "legacy-fabric", null, null);
+        Modrinth.install(old, Modrinth.FABRIC_API);
+        Installer.Spec s3 = new Installer(old, (t, f) -> {}, false).install();
+        List<String> c3 = GameLauncher.command(s3, a, new Settings());
+        System.out.println("1.12.2 Legacy Fabric: java=" + s3.java + " main=" + s3.mainClass);
+        try (var st = Files.list(s3.nativesDir)) { System.out.println("Natywne LWJGL2: " + st.map(x -> x.getFileName().toString()).toList()); }
+        System.out.println("Mody 1.12.2: " + String.join(", ", old.mods().toFile().list()));
+        System.out.println("Argumenty 1.12.2: " + String.join(" ", c3.subList(c3.indexOf(s3.mainClass), c3.size())).replace(a.mcToken, "***"));
+        Instance van = Instance.create("Vanilla 1.8.9", "1.8.9", "vanilla", null, null);
+        Installer.Spec s4 = new Installer(van, (t, f) -> {}, false).install();
+        System.out.println("1.8.9 vanilla: main=" + s4.mainClass + " java=" + s4.java);
+        Process jv = new ProcessBuilder(s3.java.toString().replace("javaw.exe", "java.exe"), "-version").redirectErrorStream(true).start();
+        System.out.println("Java dla 1.12.2: " + new String(jv.getInputStream().readAllBytes()).lines().findFirst().orElse("?"));
         DiscordRpc none = DiscordRpc.connect("123456789012345678");
         System.out.println("Discord RPC (brak Discorda w CI): " + (none == null ? "brak połączenia - OK" : "połączono"));
         System.out.println("SELFTEST OK");

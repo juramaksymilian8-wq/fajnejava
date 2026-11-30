@@ -15,7 +15,7 @@ public final class GameLauncher {
 
     public static List<String> command(Installer.Spec s, Account a, Settings st) throws Exception {
         Files.createDirectories(s.gameDir);
-        Files.createDirectories(Dirs.NATIVES);
+        Files.createDirectories(s.nativesDir);
         Map<String, Boolean> features = new HashMap<>();
         features.put("is_quick_play_multiplayer", st.autoJoin);
 
@@ -31,7 +31,10 @@ public final class GameLauncher {
         v.put("auth_xuid", a.xuid == null ? "" : a.xuid);
         v.put("user_type", "msa");
         v.put("version_type", s.versionType == null ? "release" : s.versionType);
-        v.put("natives_directory", Dirs.NATIVES.toString());
+        v.put("natives_directory", s.nativesDir.toString());
+        v.put("user_properties", "{}");
+        v.put("auth_session", "token:" + a.mcToken + ":" + a.uuid.replace("-", ""));
+        v.put("game_assets", Dirs.ASSETS.resolve("virtual").resolve("legacy").toString());
         v.put("launcher_name", "FajneJava");
         v.put("launcher_version", Main.VERSION);
         v.put("classpath", s.classpath.stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator)));
