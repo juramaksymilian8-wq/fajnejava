@@ -177,7 +177,16 @@ public final class Skins {
             part(g, skin, 44, 36, aw, 12, x + (4 - aw) * s, y + 8 * s, s, false);
             part(g, skin, 52, 52, aw, 12, x + 12 * s, y + 8 * s, s, false);
         }
-        part(g, skin, 40, 8, 8, 8, x + 4 * s - s / 4, y - s / 4, s + s / 16, false);
+        if (!legacy || hatHasTransparency(skin))
+            part(g, skin, 40, 8, 8, 8, x + 4 * s - s / 4, y - s / 4, s + s / 16, false);
+    }
+
+    /** Jak w Minecrafcie: w starych skinach 64×32 całkiem nieprzezroczysta czapka jest ignorowana. */
+    private static boolean hatHasTransparency(BufferedImage skin) {
+        for (int yy = 0; yy < 16; yy++)
+            for (int xx = 32; xx < 64; xx++)
+                if ((skin.getRGB(xx, yy) >>> 24) < 128) return true;
+        return false;
     }
 
     private static void part(Graphics2D g, BufferedImage skin, int u, int v, int w, int h, int x, int y, int s, boolean mirror) {
