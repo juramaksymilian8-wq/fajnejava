@@ -1,0 +1,6 @@
+lang:pl_pl
+guiScale:3
+renderDistance:8
+simulationDistance:6
+maxFps:60
+graphicsMode:0

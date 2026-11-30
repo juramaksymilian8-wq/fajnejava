@@ -1,0 +1,80 @@
+name: Build FajneJava
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout FajneJava
+        uses: actions/checkout@v4
+        with:
+          path: fajne
+
+      - name: Pobierz Amethyst-Android (przypięta wersja)
+        run: |
+          mkdir amethyst && cd amethyst
+          git init -q
+          git remote add origin https://github.com/AngelAuraMC/Amethyst-Android.git
+          git fetch -q --depth 1 origin "$(cat ../fajne/UPSTREAM_COMMIT)"
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Get JRE 8
+        uses: dawidd6/action-download-artifact@v9
+        with:
+          workflow: build.yml
+          path: amethyst/app_pojavlauncher/src/main/assets/components/jre
+          workflow_conclusion: completed
+          repo: AngelAuraMC/angelauramc-openjdk-build
+          branch: buildjre8
+          name: jre8-pojav
+
+      - name: Pobierz Fabric API dla 1.20.2
+        run: |
+          MODS=fajne/overlay/app_pojavlauncher/src/main/assets/fajne/mods
+          URL=$(curl -sf 'https://api.modrinth.com/v2/project/fabric-api/version?game_versions=%5B%221.20.2%22%5D&loaders=%5B%22fabric%22%5D' \
+                | jq -r '[.[] | select(.version_type=="release")][0].files[] | select(.primary==true) | .url')
+          NAME=$(python3 -c "import sys,urllib.parse,os;print(urllib.parse.unquote(os.path.basename(sys.argv[1])))" "$URL")
+          echo "Fabric API: $NAME"
+          curl -sfL -o "$MODS/$NAME" "$URL"
+          ls -la "$MODS"
+
+      - name: Nałóż zmiany FajneJava
+        run: python3 fajne/scripts/apply.py amethyst
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: false
+          gradle-version: "9.6.1"
+
+      - name: Zbuduj APK
+        working-directory: amethyst
+        run: |
+          ./scripts/languagelist_updater.sh
+          gradle :app_pojavlauncher:assembleDebug
+          V=$(cat ../fajne/VERSION)
+          echo "V=$V" >> $GITHUB_ENV
+          mkdir -p ../out
+          mv app_pojavlauncher/build/outputs/apk/debug/app_pojavlauncher-debug.apk ../out/FajneJava-$V.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FajneJava-apk
+          path: out/*.apk
+
+      - name: Wydanie
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.V }}-build${{ github.run_number }}
+          name: FajneJava ${{ env.V }} (build ${{ github.run_number }})
+          body: |
+            Launcher Minecraft Java na Androida z gotowym profilem Fabric 1.20.2, modami Easyfajne i Fabric API oraz serwerem fajnemc.pl.
+            Oparty na Amethyst-Android (LGPL-3.0). Pobierz plik .apk poniżej i zainstaluj na telefonie.
+          files: out/*.apk
