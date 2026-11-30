@@ -368,7 +368,8 @@ public final class Installer {
 
     private void runAll(String label, List<Dl> all, double from, double to) throws Exception {
         List<Dl> todo = new ArrayList<>();
-        for (Dl d : all) if (deep || !Files.exists(d.out)) todo.add(d);
+        java.util.Set<Path> seen = new java.util.HashSet<>();
+        for (Dl d : all) if ((deep || !Files.exists(d.out)) && seen.add(d.out)) todo.add(d);
         if (todo.isEmpty()) { p.update(label + " - OK", to); return; }
         ExecutorService ex = Executors.newFixedThreadPool(8);
         AtomicInteger done = new AtomicInteger();

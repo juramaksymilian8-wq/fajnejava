@@ -1379,7 +1379,7 @@ public final class Main extends JFrame {
         System.out.println("1.12.2 Legacy Fabric: java=" + s3.java + " main=" + s3.mainClass);
         try (var st = Files.list(s3.nativesDir)) { System.out.println("Natywne LWJGL2: " + st.map(x -> x.getFileName().toString()).toList()); }
         System.out.println("Mody 1.12.2: " + String.join(", ", old.mods().toFile().list()));
-        System.out.println("Argumenty 1.12.2: " + String.join(" ", c3.subList(c3.indexOf(s3.mainClass), c3.size())).replace(a.mcToken, "***"));
+        System.out.println("Argumenty 1.12.2: " + String.join(" ", c3.subList(c3.indexOf(s3.mainClass), c3.size())).replace("--accessToken " + a.mcToken, "--accessToken ***"));
         Instance van = Instance.create("Vanilla 1.8.9", "1.8.9", "vanilla", null, null);
         Installer.Spec s4 = new Installer(van, (t, f) -> {}, false).install();
         System.out.println("1.8.9 vanilla: main=" + s4.mainClass + " java=" + s4.java);

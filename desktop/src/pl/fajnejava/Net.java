@@ -80,7 +80,7 @@ public final class Net {
         Files.createDirectories(out.getParent());
         IOException last = null;
         for (int attempt = 0; attempt < 3; attempt++) {
-            Path tmp = out.resolveSibling(out.getFileName() + ".part");
+            Path tmp = out.resolveSibling(out.getFileName() + "." + Thread.currentThread().getId() + ".part");
             try {
                 HttpResponse<InputStream> r = HTTP.send(HttpRequest.newBuilder(URI.create(url))
                         .header("User-Agent", UA).timeout(Duration.ofMinutes(5)).GET().build(),
@@ -90,7 +90,12 @@ public final class Net {
                     Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
                 }
                 if (sha1 != null && !sha1.equalsIgnoreCase(sha1(tmp))) throw new IOException("Zła suma SHA-1: " + url);
-                Files.move(tmp, out, StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(tmp, out, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException moveErr) {
+                    if (!Files.exists(out)) throw moveErr; // inny wątek zdążył zapisać ten sam plik
+                    Files.deleteIfExists(tmp);
+                }
                 return;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
