@@ -34,6 +34,11 @@ jobs:
           curl -sfL -o "$MODS/$NAME" "$URL"
           (cd $MODS && ls *.jar > list.txt && cat list.txt)
           curl -sfL -o libs/flatlaf.jar https://repo1.maven.org/maven2/com/formdev/flatlaf/3.5.4/flatlaf-3.5.4.jar
+          TM=https://repo1.maven.org/maven2/com/twelvemonkeys
+          for a in imageio/imageio-webp imageio/imageio-core common/common-lang common/common-io common/common-image; do
+            n=$(basename $a); curl -sfL -o libs/$n.jar $TM/$a/3.12.0/$n-3.12.0.jar
+          done
+          ls -la libs
 
       - name: Kompilacja
         run: |
@@ -41,9 +46,9 @@ jobs:
           mkdir -p build/classes input
           javac --release 17 -encoding UTF-8 -d build/classes $(find desktop/src -name '*.java')
           cp -r desktop/resources/* build/classes/
-          printf 'Main-Class: pl.fajnejava.Main\nClass-Path: flatlaf.jar\n' > build/manifest.txt
+          printf 'Main-Class: pl.fajnejava.Main\nClass-Path: flatlaf.jar imageio-webp.jar imageio-core.jar common-lang.jar common-io.jar common-image.jar\n' > build/manifest.txt
           jar cfm input/fajnejava.jar build/manifest.txt -C build/classes .
-          cp libs/flatlaf.jar input/
+          cp libs/*.jar input/
 
       - name: Test instalacji (pobiera Minecraft 1.20.2, Fabric, Javę 17)
         run: java -Dfajnejava.dir="$RUNNER_TEMP/fjtest" -jar input/fajnejava.jar --selftest
@@ -52,7 +57,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p out
-          J="java -Dfajnejava.dir=$RUNNER_TEMP/fjtest -cp input/fajnejava.jar;input/flatlaf.jar"
+          J="java -Dfajnejava.dir=$RUNNER_TEMP/fjtest -cp input/fajnejava.jar;input/flatlaf.jar;input/imageio-webp.jar;input/imageio-core.jar;input/common-lang.jar;input/common-io.jar;input/common-image.jar"
           $J -Dfajnejava.page=1 -Dfajnejava.browse=true -Dfajnejava.shot=out/podglad-mody-modrinth.png pl.fajnejava.Main
           $J -Dfajnejava.page=0 -Dfajnejava.shot=out/podglad-graj.png pl.fajnejava.Main
           ls -la out

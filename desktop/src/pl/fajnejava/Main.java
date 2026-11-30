@@ -18,7 +18,7 @@ import java.util.Map;
 
 /** FajneJava - launcher Minecraft dla fajnemc.pl. */
 public final class Main extends JFrame {
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.1.1";
 
     private final Settings settings = Settings.load();
     private Account account = Account.load();
@@ -213,7 +213,7 @@ public final class Main extends JFrame {
             g.drawString(account == null ? "Niezalogowany" : account.name, 52, 23);
             g.setFont(Theme.font(Font.PLAIN, 11.5f));
             g.setColor(account == null ? Theme.MUTED : Theme.GREEN);
-            g.drawString(account == null ? "Kliknij, aby się zalogować" : "● Microsoft", 52, 39);
+            g.drawString(account == null ? "Zaloguj się" : "● Microsoft", 52, 39);
             g.dispose();
         }
     }
@@ -592,19 +592,27 @@ public final class Main extends JFrame {
         JPanel txt = new JPanel();
         txt.setOpaque(false);
         txt.setLayout(new BoxLayout(txt, BoxLayout.Y_AXIS));
-        JLabel title = Theme.label("<html><b>" + esc(h.title()) + "</b> <span style='color:#8C8CA0'>od " + esc(h.author()) + "</span></html>",
+        JLabel title = Theme.label("<html><b>" + esc(h.title()) + "</b> <span style='color:#8C8CA0'>od " + esc(h.author())
+                + "</span> <span style='color:#5C5C70'>&nbsp;·&nbsp; ⬇ " + Modrinth.formatDownloads(h.downloads()) + "</span></html>",
                 Font.PLAIN, 14.5f, Theme.TEXT);
         String d = h.description() == null ? "" : h.description();
         if (d.length() > 120) d = d.substring(0, 117) + "…";
         txt.add(title);
         txt.add(Box.createVerticalStrut(3));
+        txt.add(Box.createVerticalGlue());
         txt.add(Theme.label(d, Font.PLAIN, 12.5f, Theme.MUTED));
-        txt.add(Box.createVerticalStrut(3));
-        txt.add(Theme.label("⬇ " + Modrinth.formatDownloads(h.downloads()) + " pobrań", Font.PLAIN, 11.5f, Theme.DIM));
+        txt.add(Box.createVerticalGlue());
         c.add(txt, BorderLayout.CENTER);
 
         JPanel right = new JPanel(new GridBagLayout());
         right.setOpaque(false);
+        if ("P7dR8mSH".equals(h.id())) {
+            Theme.Btn b = new Theme.Btn("✓ W paczce", Theme.CARD_HOVER, Theme.CARD_HOVER, Theme.GREEN, 12, 13f, null);
+            b.setPreferredSize(new Dimension(122, 36));
+            right.add(b);
+            c.add(right, BorderLayout.EAST);
+            return c;
+        }
         boolean inst = Modrinth.isInstalled(h.id());
         Theme.Btn btn = new Theme.Btn(inst ? "Usuń" : "Zainstaluj",
                 inst ? Theme.CARD_HOVER : Theme.ACCENT, inst ? Theme.RED : Theme.ACCENT_HOVER, Color.WHITE, 12, 13f, null);
