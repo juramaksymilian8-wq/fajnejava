@@ -1,5 +1,10 @@
 name: Build FajneJava
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:

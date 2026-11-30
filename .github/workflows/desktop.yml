@@ -1,0 +1,92 @@
+name: Build FajneJava PC
+on:
+  push:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+      - 'overlay/app_pojavlauncher/src/main/assets/fajne/mods/**'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Mody i FlatLaf
+        run: |
+          set -e
+          MODS=desktop/resources/bundled/mods
+          mkdir -p $MODS libs
+          cp overlay/app_pojavlauncher/src/main/assets/fajne/mods/easyfajne-*.jar $MODS/
+          URL=$(curl -sf 'https://api.modrinth.com/v2/project/fabric-api/version?game_versions=%5B%221.20.2%22%5D&loaders=%5B%22fabric%22%5D' \
+                | jq -r '[.[] | select(.version_type=="release")][0].files[] | select(.primary==true) | .url')
+          NAME=$(python -c "import sys,urllib.parse,os;print(urllib.parse.unquote(os.path.basename(sys.argv[1])))" "$URL")
+          curl -sfL -o "$MODS/$NAME" "$URL"
+          (cd $MODS && ls *.jar > list.txt && cat list.txt)
+          curl -sfL -o libs/flatlaf.jar https://repo1.maven.org/maven2/com/formdev/flatlaf/3.5.4/flatlaf-3.5.4.jar
+
+      - name: Kompilacja
+        run: |
+          set -e
+          mkdir -p build/classes input
+          javac --release 17 -encoding UTF-8 -d build/classes $(find desktop/src -name '*.java')
+          cp -r desktop/resources/* build/classes/
+          printf 'Main-Class: pl.fajnejava.Main\nClass-Path: flatlaf.jar\n' > build/manifest.txt
+          jar cfm input/fajnejava.jar build/manifest.txt -C build/classes .
+          cp libs/flatlaf.jar input/
+
+      - name: Test instalacji (pobiera Minecraft 1.20.2, Fabric, Javę 17)
+        run: java -Dfajnejava.dir="$RUNNER_TEMP/fjtest" -jar input/fajnejava.jar --selftest
+
+      - name: Instalator .exe
+        continue-on-error: true
+        run: |
+          V=$(cat desktop/VERSION)
+          jpackage --type exe --name FajneJava --app-version "$V" --vendor FajneJava \
+            --description "Launcher Minecraft dla fajnemc.pl" \
+            --input input --main-jar fajnejava.jar --main-class pl.fajnejava.Main \
+            --icon desktop/fajnejava.ico \
+            --win-shortcut --win-menu --win-per-user-install --win-dir-chooser \
+            --win-upgrade-uuid 6f1c2b7e-3a51-4c7f-9a5e-fa1e0e1a5a01 \
+            --jlink-options "--strip-debug --no-header-files --no-man-pages" \
+            --dest out
+          mv out/FajneJava-*.exe "out/FajneJava-Setup-$V.exe"
+
+      - name: Wersja przenośna .zip
+        run: |
+          V=$(cat desktop/VERSION)
+          jpackage --type app-image --name FajneJava --app-version "$V" --vendor FajneJava \
+            --input input --main-jar fajnejava.jar --main-class pl.fajnejava.Main \
+            --icon desktop/fajnejava.ico \
+            --jlink-options "--strip-debug --no-header-files --no-man-pages" \
+            --dest portable
+          mkdir -p out
+          (cd portable && 7z a -tzip "../out/FajneJava-Portable-$V.zip" FajneJava > /dev/null)
+          echo "V=$V" >> $GITHUB_ENV
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FajneJava-PC
+          path: out/*
+
+      - name: Wydanie
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pc-v${{ env.V }}-build${{ github.run_number }}
+          name: FajneJava PC ${{ env.V }} (build ${{ github.run_number }})
+          body: |
+            Launcher Minecraft na Windows z gotowym Fabric 1.20.2, Easyfajne, Fabric API i serwerem fajnemc.pl.
+            - FajneJava-Setup: instalator (skrót na pulpicie i w menu Start, bez uprawnień administratora)
+            - FajneJava-Portable: wersja bez instalacji - rozpakuj i uruchom FajneJava.exe
+          files: out/*

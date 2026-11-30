@@ -24,3 +24,8 @@ nakłada zmiany z folderu `overlay/` skryptem `scripts/apply.py` i buduje APK.
 Kod launchera: © zespół AngelAuraMC / PojavLauncherTeam i współtwórcy, licencja **GNU LGPL v3** (plik `LICENSE`).
 Pełne źródła Amethyst: https://github.com/AngelAuraMC/Amethyst-Android (commit w `UPSTREAM_COMMIT`).
 Minecraft jest znakiem towarowym Mojang Studios. FajneJava nie jest powiązane z Mojang ani Microsoft.
+
+## FajneJava na komputer (Windows)
+Folder `desktop/` to własny launcher w Javie (Swing + FlatLaf): logowanie Microsoft, automatyczna instalacja
+Minecraft 1.20.2 + Fabric + Java 17 (z serwerów Mojang/Fabric), mody Easyfajne i Fabric API, serwer fajnemc.pl.
+Instalator `.exe` i wersja przenośna `.zip` są w zakładce Releases (`pc-v…`).
