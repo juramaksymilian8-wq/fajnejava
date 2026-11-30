@@ -18,7 +18,7 @@ import java.util.Map;
 
 /** FajneJava - launcher Minecraft dla fajnemc.pl. */
 public final class Main extends JFrame {
-    public static final String VERSION = "1.1.1";
+    public static final String VERSION = "1.2.0";
 
     private final Settings settings = Settings.load();
     private Account account = Account.load();
@@ -80,6 +80,7 @@ public final class Main extends JFrame {
         content.setOpaque(false);
         content.add(playPage(), "play");
         content.add(modsPage(), "mods");
+        content.add(skinsPage(), "skins");
         content.add(settingsPage(), "settings");
         accountPage = new JPanel(new BorderLayout());
         accountPage.setOpaque(false);
@@ -132,7 +133,7 @@ public final class Main extends JFrame {
         sb.add(brand);
         sb.add(Box.createVerticalStrut(26));
 
-        String[][] items = {{"▶", "Graj", "play"}, {"▤", "Mody", "mods"}, {"⚙", "Ustawienia", "settings"}, {"☺", "Konto", "account"}};
+        String[][] items = {{"▶", "Graj", "play"}, {"▤", "Mody", "mods"}, {"✦", "Skiny", "skins"}, {"⚙", "Ustawienia", "settings"}, {"☺", "Konto", "account"}};
         for (int i = 0; i < items.length; i++) {
             int idx = i;
             NavItem n = new NavItem(items[i][0], items[i][1], items[i][2], () -> select(idx));
@@ -155,6 +156,7 @@ public final class Main extends JFrame {
         String card = nav.get(idx).card;
         if (card.equals("mods")) reloadMods();
         if (card.equals("account")) rebuildAccountPage();
+        if (card.equals("skins")) { reloadSkins(); loadCurrentSkin(); }
         cards.show(content, card);
     }
 
@@ -199,7 +201,7 @@ public final class Main extends JFrame {
     private final class AccountChip extends JComponent {
         AccountChip() {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            addMouseListener(new MouseAdapter() { @Override public void mouseClicked(MouseEvent e) { select(3); } });
+            addMouseListener(new MouseAdapter() { @Override public void mouseClicked(MouseEvent e) { select(4); } });
         }
         @Override public Dimension getPreferredSize() { return new Dimension(190, 52); }
         @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, 52); }
@@ -725,6 +727,252 @@ public final class Main extends JFrame {
         modsList.repaint();
     }
 
+    // ================================================================= Skiny
+
+    private final JPanel skinGrid = new JPanel(new GridLayout(0, 3, 12, 12));
+    private final JLabel skinStatus = Theme.label(" ", Font.PLAIN, 12.5f, Theme.MUTED);
+    private final JLabel skinName = Theme.label("", Font.BOLD, 16f, Theme.TEXT);
+    private final JTextField nickField = new JTextField();
+    private BufferedImage selSkin, currentSkin;
+    private boolean selSlim, currentSlim;
+    private Path selPath;
+    private JComponent skinPreview;
+    private JPanel variantRow;
+    private Theme.Btn applyBtn;
+
+    private JComponent skinsPage() {
+        JPanel page = new JPanel(new BorderLayout(20, 0));
+        page.setOpaque(false);
+        page.setBorder(new EmptyBorder(26, 28, 22, 28));
+
+        // --- podgląd
+        Theme.Card prev = new Theme.Card(20);
+        prev.setPreferredSize(new Dimension(270, 0));
+        prev.setLayout(new BoxLayout(prev, BoxLayout.Y_AXIS));
+        prev.add(left(Theme.label("PODGLĄD", Font.BOLD, 11f, Theme.DIM)));
+        prev.add(Box.createVerticalStrut(10));
+        skinPreview = new JComponent() {
+            @Override public Dimension getPreferredSize() { return new Dimension(238, 290); }
+            @Override public Dimension getMaximumSize() { return getPreferredSize(); }
+            @Override protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0.create(); Theme.aa(g);
+                g.setPaint(new RadialGradientPaint(new Point(getWidth() / 2, getHeight() / 2), 150, new float[]{0f, 1f},
+                        new Color[]{new Color(139, 92, 246, 70), new Color(139, 92, 246, 0)}));
+                g.fillRect(0, 0, getWidth(), getHeight());
+                g.setColor(new Color(0, 0, 0, 70));
+                g.fillOval(getWidth() / 2 - 50, 268, 100, 14);
+                if (selSkin != null) Skins.drawFront(g, selSkin, selSlim, (getWidth() - 16 * 8) / 2, 14, 8);
+                else {
+                    g.setColor(Theme.MUTED); g.setFont(Theme.font(Font.PLAIN, 13f));
+                    String t = "Wybierz skin z listy";
+                    g.drawString(t, (getWidth() - g.getFontMetrics().stringWidth(t)) / 2, getHeight() / 2);
+                }
+                g.dispose();
+            }
+        };
+        skinPreview.setAlignmentX(LEFT_ALIGNMENT);
+        prev.add(skinPreview);
+        prev.add(Box.createVerticalStrut(8));
+        prev.add(left(skinName));
+        prev.add(Box.createVerticalStrut(10));
+        variantRow = Theme.row(6);
+        variantRow.setAlignmentX(LEFT_ALIGNMENT);
+        prev.add(variantRow);
+        prev.add(Box.createVerticalStrut(12));
+        applyBtn = new Theme.Btn("Ustaw jako mój skin", Theme.ACCENT, Theme.ACCENT_HOVER, Color.WHITE, 12, 14f, this::applySkin);
+        applyBtn.setMaximumSize(new Dimension(238, 42));
+        applyBtn.setPreferredSize(new Dimension(238, 42));
+        prev.add(left(applyBtn));
+        prev.add(Box.createVerticalStrut(8));
+        prev.add(left(skinStatus));
+        page.add(prev, BorderLayout.WEST);
+
+        // --- biblioteka
+        JPanel right = new JPanel(new BorderLayout(0, 14));
+        right.setOpaque(false);
+        JPanel head = new JPanel(new BorderLayout(0, 4));
+        head.setOpaque(false);
+        head.add(Theme.label("Skiny", Font.BOLD, 24f, Theme.TEXT), BorderLayout.NORTH);
+        head.add(BorderLayout.CENTER, Theme.label("<html>Wybierz skin i kliknij „Ustaw jako mój skin”.<br>Zobaczą go wszyscy na serwerze.</html>", Font.PLAIN, 13f, Theme.MUTED));
+        JPanel top = new JPanel(new BorderLayout(0, 12));
+        top.setOpaque(false);
+        top.add(head, BorderLayout.NORTH);
+        JPanel tools = new JPanel(new BorderLayout(8, 0));
+        tools.setOpaque(false);
+        nickField.putClientProperty("JTextField.placeholderText", "Nick gracza, np. Dream");
+        nickField.setPreferredSize(new Dimension(0, 36));
+        nickField.addActionListener(e -> fetchNickSkin());
+        tools.add(nickField, BorderLayout.CENTER);
+        tools.add(Theme.row(8,
+                new Theme.Btn("Pobierz po nicku", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f, this::fetchNickSkin),
+                new Theme.Btn("Wgraj z pliku…", Theme.ACCENT, Theme.ACCENT_HOVER, Color.WHITE, 12, 13f, this::importSkin)), BorderLayout.EAST);
+        top.add(tools, BorderLayout.SOUTH);
+        right.add(top, BorderLayout.NORTH);
+        skinGrid.setOpaque(false);
+        JScrollPane gridScroll = scroll(skinGrid);
+        gridScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        right.add(gridScroll, BorderLayout.CENTER);
+        page.add(right, BorderLayout.CENTER);
+        rebuildVariant();
+        return page;
+    }
+
+    private void rebuildVariant() {
+        variantRow.removeAll();
+        variantRow.add(new Theme.Btn("Klasyczny", selSlim ? Theme.CARD_HOVER : Theme.ACCENT, selSlim ? Theme.CARD : Theme.ACCENT_HOVER,
+                selSlim ? Theme.MUTED : Color.WHITE, 10, 12.5f, () -> { selSlim = false; rebuildVariant(); skinPreview.repaint(); }));
+        variantRow.add(new Theme.Btn("Smukły (Alex)", selSlim ? Theme.ACCENT : Theme.CARD_HOVER, selSlim ? Theme.ACCENT_HOVER : Theme.CARD,
+                selSlim ? Color.WHITE : Theme.MUTED, 10, 12.5f, () -> { selSlim = true; rebuildVariant(); skinPreview.repaint(); }));
+        variantRow.revalidate();
+        variantRow.repaint();
+    }
+
+    private void selectSkin(BufferedImage img, boolean slim, String name, Path path) {
+        selSkin = img; selSlim = slim; selPath = path;
+        skinName.setText(name);
+        rebuildVariant();
+        skinPreview.repaint();
+        skinGrid.repaint();
+    }
+
+    private void reloadSkins() {
+        skinGrid.removeAll();
+        if (currentSkin != null) skinGrid.add(skinTile("Twój obecny", currentSkin, currentSlim, null, null));
+        for (Skins.Entry e : Skins.library()) {
+            BufferedImage img = Skins.load(e.file());
+            if (img == null) continue;
+            skinGrid.add(skinTile(e.name(), img, e.slim(), e.file(), e));
+            if (selSkin == null) selectSkin(img, e.slim(), e.name(), e.file());
+        }
+        skinGrid.revalidate();
+        skinGrid.repaint();
+    }
+
+    private JComponent skinTile(String name, BufferedImage img, boolean slim, Path path, Skins.Entry entry) {
+        JComponent t = new JComponent() {
+            boolean over;
+            {
+                setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                setToolTipText(entry != null ? "Kliknij, aby wybrać · prawy przycisk: usuń" : "Twój aktualny skin");
+                addMouseListener(new MouseAdapter() {
+                    @Override public void mouseEntered(MouseEvent e) { over = true; repaint(); }
+                    @Override public void mouseExited(MouseEvent e) { over = false; repaint(); }
+                    @Override public void mouseClicked(MouseEvent e) {
+                        if (SwingUtilities.isRightMouseButton(e) && entry != null) {
+                            if (JOptionPane.showConfirmDialog(Main.this, "Usunąć skin „" + name + "” z biblioteki?", "Skiny",
+                                    JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+                                try { Skins.delete(entry); } catch (Exception ignored) {}
+                                reloadSkins();
+                            }
+                        } else selectSkin(img, slim, name, path);
+                    }
+                });
+            }
+            @Override public Dimension getPreferredSize() { return new Dimension(110, 168); }
+            @Override protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0.create(); Theme.aa(g);
+                boolean sel = selSkin == img;
+                g.setColor(over ? Theme.CARD_HOVER : Theme.CARD);
+                g.fillRoundRect(0, 0, getWidth(), getHeight(), 16, 16);
+                if (sel) { g.setColor(Theme.ACCENT); g.setStroke(new BasicStroke(2f)); g.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 16, 16); }
+                Skins.drawFront(g, img, slim, (getWidth() - 64) / 2, 14, 4);
+                g.setFont(Theme.font(Font.BOLD, 12.5f));
+                g.setColor(path == null ? Theme.GREEN : Theme.TEXT);
+                String n = name.length() > 16 ? name.substring(0, 15) + "…" : name;
+                g.drawString(n, (getWidth() - g.getFontMetrics().stringWidth(n)) / 2, getHeight() - 12);
+                g.dispose();
+            }
+        };
+        return t;
+    }
+
+    private void loadCurrentSkin() {
+        if (account == null) return;
+        new Thread(() -> {
+            try {
+                if (!account.tokenValid()) { account = Auth.refresh(account); account.save(); }
+                Skins.Current c = Skins.current(account.mcToken);
+                if (c == null) return;
+                BufferedImage img = Skins.load(c.url());
+                SwingUtilities.invokeLater(() -> {
+                    currentSkin = img; currentSlim = c.slim();
+                    if (selSkin == null && img != null) selectSkin(img, c.slim(), "Twój obecny", null);
+                    reloadSkins();
+                });
+            } catch (Exception ignored) {}
+        }, "current-skin").start();
+    }
+
+    private void skinMsg(String t, Color c) { skinStatus.setForeground(c); skinStatus.setText("<html><div style='width:220px'>" + esc(t) + "</div></html>"); }
+
+    private void importSkin() {
+        JFileChooser fc = new JFileChooser();
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Skin Minecraft (PNG)", "png"));
+        if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        int slimAns = JOptionPane.showOptionDialog(this, "Jaki model ma ten skin?", "Skiny", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.QUESTION_MESSAGE, null, new String[]{"Klasyczny (Steve)", "Smukły (Alex)"}, "Klasyczny (Steve)");
+        try {
+            Path p = Skins.importFile(fc.getSelectedFile().toPath(), slimAns == 1);
+            reloadSkins();
+            selectSkin(Skins.load(p), slimAns == 1, p.getFileName().toString().replaceAll("(_slim)?\\.png$", ""), p);
+            skinMsg("Dodano do biblioteki.", Theme.GREEN);
+        } catch (Exception e) {
+            skinMsg(e.getMessage(), Theme.RED);
+        }
+    }
+
+    private void fetchNickSkin() {
+        String nick = nickField.getText().trim();
+        if (nick.isEmpty()) { skinMsg("Wpisz nick gracza.", Theme.RED); return; }
+        skinMsg("Pobieram skin " + nick + "…", Theme.MUTED);
+        new Thread(() -> {
+            try {
+                Path p = Skins.fromPlayer(nick);
+                boolean slim = p.getFileName().toString().endsWith("_slim.png");
+                SwingUtilities.invokeLater(() -> {
+                    reloadSkins();
+                    selectSkin(Skins.load(p), slim, nick, p);
+                    skinMsg("Pobrano skin gracza " + nick + ".", Theme.GREEN);
+                });
+            } catch (Exception e) {
+                SwingUtilities.invokeLater(() -> skinMsg(e.getMessage(), Theme.RED));
+            }
+        }, "nick-skin").start();
+    }
+
+    private void applySkin() {
+        if (selSkin == null) { skinMsg("Najpierw wybierz skin.", Theme.RED); return; }
+        if (account == null) {
+            Account a = new LoginDialog(this).showAndWait();
+            if (a == null) return;
+            account = a;
+            refreshAccount();
+        }
+        Path file = selPath;
+        BufferedImage img = selSkin;
+        boolean slim = selSlim;
+        applyBtn.setEnabled(false);
+        skinMsg("Zmieniam skin…", Theme.MUTED);
+        new Thread(() -> {
+            try {
+                Path f = file;
+                if (f == null) { f = Files.createTempFile("skin", ".png"); ImageIO.write(img, "png", f.toFile()); }
+                if (!account.tokenValid()) { account = Auth.refresh(account); account.save(); }
+                Skins.upload(account.mcToken, f, slim);
+                SwingUtilities.invokeLater(() -> {
+                    currentSkin = img; currentSlim = slim;
+                    reloadSkins();
+                    skinMsg("Gotowe! Nowy skin zobaczysz po wejściu do gry.", Theme.GREEN);
+                    refreshAccount();
+                });
+            } catch (Exception e) {
+                SwingUtilities.invokeLater(() -> skinMsg(e.getMessage(), Theme.RED));
+            } finally {
+                SwingUtilities.invokeLater(() -> applyBtn.setEnabled(true));
+            }
+        }, "apply-skin").start();
+    }
+
     // ================================================================= Ustawienia
 
     private JComponent settingsPage() {
@@ -962,6 +1210,14 @@ public final class Main extends JFrame {
         for (String g : got) if (!Files.exists(Dirs.GAME.resolve("mods").resolve(g))) throw new IllegalStateException("Brak " + g);
         if (!Modrinth.isInstalled("mOgUt4GM")) throw new IllegalStateException("isInstalled=false");
         Modrinth.uninstall("mOgUt4GM");
+        for (Skins.Entry e : Skins.library()) {
+            BufferedImage im = Skins.validate(e.file());
+            BufferedImage out = new BufferedImage(128, 256, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = out.createGraphics(); Skins.drawFront(g, im, e.slim(), 0, 0, 8); g.dispose();
+        }
+        System.out.println("Skiny w bibliotece: " + Skins.library().size());
+        Path notch = Skins.fromPlayer("Notch");
+        System.out.println("Skin po nicku: " + notch.getFileName() + " ok=" + (Skins.validate(notch) != null));
         System.out.println("SELFTEST OK");
         Map.of(); // nic
     }
