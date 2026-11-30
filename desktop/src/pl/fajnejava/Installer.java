@@ -105,42 +105,12 @@ public final class Installer {
 
         List<Dl> dls = new ArrayList<>();
         Map<String, Path> libs = new LinkedHashMap<>();
-        // Fabric najpierw - jego wersje bibliotek (np. ASM) mają pierwszeństwo
-        for (Object o : Json.arr(fabric, "libraries")) {
-            Map<String, Object> l = Json.obj(o);
-            String name = Json.str(l, "name");
-            String rel = mavenPath(name);
-            String base = Json.str(l, "url");
-            if (base == null) base = "legacy-fabric".equals(inst.loader) ? "https://maven.legacyfabric.net/" : "https://maven.fabricmc.net/";
-            if (!base.endsWith("/")) base += "/";
-            Path out = Dirs.LIBRARIES.resolve(rel);
-            dls.add(new Dl(base + rel, out, Json.str(l, "sha1")));
-            libs.put(key(name), out);
-        }
-        List<Path> nativeJars = new ArrayList<>();
-        for (Object o : Json.arr(vanilla, "libraries")) {
-            Map<String, Object> l = Json.obj(o);
-            if (!Rules.allowed(Json.arr(l, "rules"), Map.of())) continue;
-            Map<String, Object> d = Json.obj(l, "downloads");
-            if (d == null) continue;
-            if (d.get("artifact") != null) {
-                Map<String, Object> a = Json.obj(d, "artifact");
-                Path out = Dirs.LIBRARIES.resolve(Json.str(a, "path"));
-                dls.add(new Dl(Json.str(a, "url"), out, Json.str(a, "sha1")));
-                libs.putIfAbsent(key(Json.str(l, "name")), out);
-            }
-            // stare wersje (LWJGL 2): natywne biblioteki do rozpakowania
-            Map<String, Object> natives = Json.obj(l, "natives");
-            if (natives != null && Json.str(natives, Dirs.os()) != null && d.get("classifiers") != null) {
-                String cls = Json.str(natives, Dirs.os()).replace("${arch}", "64");
-                Map<String, Object> c = Json.obj(Json.obj(d, "classifiers"), cls);
-                if (c != null) {
-                    Path out = Dirs.LIBRARIES.resolve(Json.str(c, "path"));
-                    dls.add(new Dl(Json.str(c, "url"), out, Json.str(c, "sha1")));
-                    nativeJars.add(out);
-                }
-            }
-        }
+        Map<String, Path> natives = new LinkedHashMap<>();
+        String loaderMaven = "legacy-fabric".equals(inst.loader) ? "https://maven.legacyfabric.net/" : "https://maven.fabricmc.net/";
+        // loader najpierw - jego wersje bibliotek (np. ASM, LWJGL w Legacy Fabric) mają pierwszeństwo
+        for (Object o : Json.arr(fabric, "libraries")) addLibrary(Json.obj(o), loaderMaven, dls, libs, natives);
+        for (Object o : Json.arr(vanilla, "libraries")) addLibrary(Json.obj(o), null, dls, libs, natives);
+        List<Path> nativeJars = new ArrayList<>(natives.values());
         Map<String, Object> client = Json.obj(Json.obj(vanilla, "downloads"), "client");
         Path clientJar = Dirs.VERSIONS.resolve(mc).resolve(mc + ".jar");
         dls.add(new Dl(Json.str(client, "url"), clientJar, Json.str(client, "sha1")));
@@ -310,6 +280,50 @@ public final class Installer {
             }
             Path out = mods.resolve(jar);
             if (!Files.exists(out) && !Files.exists(mods.resolve(jar + ".disabled"))) copyRes("/bundled/mods/" + jar, out);
+        }
+    }
+
+    /** Dodaje bibliotekę (format Mojang albo Fabric/Maven) i jej pliki natywne. */
+    private static void addLibrary(Map<String, Object> l, String defaultMaven, List<Dl> dls, Map<String, Path> libs, Map<String, Path> natives) {
+        if (!Rules.allowed(Json.arr(l, "rules"), Map.of())) return;
+        String name = Json.str(l, "name");
+        if (name == null) return;
+        String k = key(name);
+        Map<String, Object> d = Json.obj(l, "downloads");
+        Map<String, Object> nat = Json.obj(l, "natives");
+        if (d != null) {
+            if (d.get("artifact") != null && !libs.containsKey(k)) {
+                Map<String, Object> a = Json.obj(d, "artifact");
+                Path out = Dirs.LIBRARIES.resolve(Json.str(a, "path"));
+                dls.add(new Dl(Json.str(a, "url"), out, Json.str(a, "sha1")));
+                libs.put(k, out);
+            }
+        } else if (nat == null && !libs.containsKey(k)) {
+            String rel = mavenPath(name);
+            String base = Json.str(l, "url");
+            if (base == null) base = defaultMaven != null ? defaultMaven : "https://libraries.minecraft.net/";
+            if (!base.endsWith("/")) base += "/";
+            Path out = Dirs.LIBRARIES.resolve(rel);
+            dls.add(new Dl(base + rel, out, Json.str(l, "sha1")));
+            libs.put(k, out);
+        }
+        if (nat != null && Json.str(nat, Dirs.os()) != null && !natives.containsKey(k)) {
+            String cls = Json.str(nat, Dirs.os()).replace("${arch}", "64");
+            Map<String, Object> c = d == null || d.get("classifiers") == null ? null : Json.obj(Json.obj(d, "classifiers"), cls);
+            if (c != null) {
+                Path out = Dirs.LIBRARIES.resolve(Json.str(c, "path"));
+                dls.add(new Dl(Json.str(c, "url"), out, Json.str(c, "sha1")));
+                natives.put(k, out);
+            } else if (d == null) {
+                String[] p = name.split(":");
+                String rel = p[0].replace('.', '/') + "/" + p[1] + "/" + p[2] + "/" + p[1] + "-" + p[2] + "-" + cls + ".jar";
+                String base = Json.str(l, "url");
+                if (base == null) base = defaultMaven != null ? defaultMaven : "https://libraries.minecraft.net/";
+                if (!base.endsWith("/")) base += "/";
+                Path out = Dirs.LIBRARIES.resolve(rel);
+                dls.add(new Dl(base + rel, out, null));
+                natives.put(k, out);
+            }
         }
     }
 
