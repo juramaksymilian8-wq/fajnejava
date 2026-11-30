@@ -26,7 +26,8 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Get JRE 8
+      - name: Get JRE 8 (opcjonalnie - 1.20.2 używa Javy 17 pobieranej w aplikacji)
+        continue-on-error: true
         uses: dawidd6/action-download-artifact@v9
         with:
           workflow: build.yml
