@@ -14,7 +14,7 @@ public final class GameLauncher {
     private GameLauncher() {}
 
     public static List<String> command(Installer.Spec s, Account a, Settings st) throws Exception {
-        Files.createDirectories(Dirs.GAME);
+        Files.createDirectories(s.gameDir);
         Files.createDirectories(Dirs.NATIVES);
         Map<String, Boolean> features = new HashMap<>();
         features.put("is_quick_play_multiplayer", st.autoJoin);
@@ -22,7 +22,7 @@ public final class GameLauncher {
         Map<String, String> v = new HashMap<>();
         v.put("auth_player_name", a.name);
         v.put("version_name", s.versionId);
-        v.put("game_directory", Dirs.GAME.toString());
+        v.put("game_directory", s.gameDir.toString());
         v.put("assets_root", Dirs.ASSETS.toString());
         v.put("assets_index_name", s.assetIndex);
         v.put("auth_uuid", a.uuid.replace("-", ""));
@@ -93,7 +93,7 @@ public final class GameLauncher {
 
     public static Process start(List<String> cmd) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.directory(Dirs.GAME.toFile());
+        pb.directory(cmd.isEmpty() ? Dirs.GAME.toFile() : Dirs.GAME.toFile());
         pb.redirectErrorStream(true);
         return pb.start();
     }

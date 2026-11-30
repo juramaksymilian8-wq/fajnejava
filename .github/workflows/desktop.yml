@@ -60,7 +60,9 @@ jobs:
           J="java -Dfajnejava.dir=$RUNNER_TEMP/fjtest -cp input/fajnejava.jar;input/flatlaf.jar;input/imageio-webp.jar;input/imageio-core.jar;input/common-lang.jar;input/common-io.jar;input/common-image.jar"
           $J -Dfajnejava.page=1 -Dfajnejava.browse=true -Dfajnejava.shot=out/podglad-mody-modrinth.png pl.fajnejava.Main
           $J -Dfajnejava.page=0 -Dfajnejava.shot=out/podglad-graj.png pl.fajnejava.Main
-          $J -Dfajnejava.page=2 -Dfajnejava.shot=out/podglad-skiny.png pl.fajnejava.Main
+          $J -Dfajnejava.page=2 -Dfajnejava.shot=out/podglad-modpacki.png pl.fajnejava.Main
+          $J -Dfajnejava.page=3 -Dfajnejava.shot=out/podglad-shadery.png pl.fajnejava.Main
+          $J -Dfajnejava.page=4 -Dfajnejava.shot=out/podglad-skiny.png pl.fajnejava.Main
           ls -la out
 
       - name: Instalator .exe
@@ -104,4 +106,5 @@ jobs:
             Launcher Minecraft na Windows z gotowym Fabric 1.20.2, Easyfajne, Fabric API i serwerem fajnemc.pl.
             - FajneJava-Setup: instalator (skrót na pulpicie i w menu Start, bez uprawnień administratora)
             - FajneJava-Portable: wersja bez instalacji - rozpakuj i uruchom FajneJava.exe
+            Nowości 2.0: wiele wersji gry, Keo Optimized jednym kliknięciem, zakładki Modpacki i Shadery, status na Discordzie.
           files: out/*

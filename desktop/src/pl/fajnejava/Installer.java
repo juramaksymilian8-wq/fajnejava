@@ -31,22 +31,40 @@ public final class Installer {
         public String versionId;
         public String versionType = "release";
         public Path java;
+        public Path gameDir = Dirs.GAME;
     }
 
     private record Dl(String url, Path out, String sha1) {}
 
     private final Progress p;
     private final boolean deep;
+    private final Instance inst;
+    private final String mc;
 
-    public Installer(Progress p, boolean deep) { this.p = p; this.deep = deep; }
+    public Installer(Progress p, boolean deep) { this(Instance.defaultInstance(), p, deep); }
+
+    public Installer(Instance inst, Progress p, boolean deep) {
+        this.inst = inst; this.mc = inst.mc; this.p = p; this.deep = deep;
+    }
+
+    /** Lista wersji Minecraft (wydania) obsługiwanych przez Fabric. */
+    public static List<String> fabricGameVersions() throws IOException {
+        List<String> out = new ArrayList<>();
+        for (Object o : Json.arr(Json.parse(Net.get("https://meta.fabricmc.net/v2/versions/game")))) {
+            Map<String, Object> v = Json.obj(o);
+            if (Json.bool(v, "stable")) out.add(Json.str(v, "version"));
+        }
+        return out;
+    }
 
     public Spec install() throws Exception {
-        p.update("Sprawdzam wersję Minecraft…", 0.01);
+        p.update("Sprawdzam Minecraft " + mc + "…", 0.01);
         Map<String, Object> vanilla = vanillaJson();
         Map<String, Object> fabric = fabricJson();
 
         Spec s = new Spec();
         s.versionId = Json.str(fabric, "id");
+        s.gameDir = inst.dir();
         s.mainClass = Json.str(fabric, "mainClass");
         s.assetIndex = Json.str(Json.obj(vanilla, "assetIndex"), "id");
         s.versionType = Json.str(vanilla, "type");
@@ -76,7 +94,7 @@ public final class Installer {
             libs.putIfAbsent(key(Json.str(l, "name")), out);
         }
         Map<String, Object> client = Json.obj(Json.obj(vanilla, "downloads"), "client");
-        Path clientJar = Dirs.VERSIONS.resolve(MC).resolve(MC + ".jar");
+        Path clientJar = Dirs.VERSIONS.resolve(mc).resolve(mc + ".jar");
         dls.add(new Dl(Json.str(client, "url"), clientJar, Json.str(client, "sha1")));
 
         s.classpath.addAll(libs.values());
@@ -103,12 +121,12 @@ public final class Installer {
     // ---------------------------------------------------------------- JSON wersji
 
     private Map<String, Object> vanillaJson() throws IOException {
-        Path f = Dirs.VERSIONS.resolve(MC).resolve(MC + ".json");
+        Path f = Dirs.VERSIONS.resolve(mc).resolve(mc + ".json");
         try {
             Map<String, Object> manifest = Json.obj(Json.parse(Net.get("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")));
             for (Object o : Json.arr(manifest, "versions")) {
                 Map<String, Object> v = Json.obj(o);
-                if (MC.equals(Json.str(v, "id"))) {
+                if (mc.equals(Json.str(v, "id"))) {
                     Net.download(Json.str(v, "url"), f, Json.str(v, "sha1"));
                     break;
                 }
@@ -120,16 +138,18 @@ public final class Installer {
     }
 
     private Map<String, Object> fabricJson() throws IOException {
-        Path cache = Dirs.VERSIONS.resolve("fabric-" + MC + ".json");
+        Path cache = Dirs.VERSIONS.resolve("fabric-" + mc + (inst.loaderVersion != null ? "-" + inst.loaderVersion : "") + ".json");
         try {
-            List<Object> loaders = Json.arr(Json.parse(Net.get("https://meta.fabricmc.net/v2/versions/loader/" + MC)));
-            String loader = null;
-            for (Object o : loaders) {
-                Map<String, Object> l = Json.obj(Json.obj(o), "loader");
-                if (Json.bool(l, "stable")) { loader = Json.str(l, "version"); break; }
+            String loader = inst.loaderVersion;
+            if (loader == null) {
+                List<Object> loaders = Json.arr(Json.parse(Net.get("https://meta.fabricmc.net/v2/versions/loader/" + mc)));
+                for (Object o : loaders) {
+                    Map<String, Object> l = Json.obj(Json.obj(o), "loader");
+                    if (Json.bool(l, "stable")) { loader = Json.str(l, "version"); break; }
+                }
+                if (loader == null) loader = Json.str(Json.obj(Json.obj(loaders.get(0)), "loader"), "version");
             }
-            if (loader == null) loader = Json.str(Json.obj(Json.obj(loaders.get(0)), "loader"), "version");
-            String json = Net.get("https://meta.fabricmc.net/v2/versions/loader/" + MC + "/" + loader + "/profile/json");
+            String json = Net.get("https://meta.fabricmc.net/v2/versions/loader/" + mc + "/" + loader + "/profile/json");
             Files.createDirectories(cache.getParent());
             Files.writeString(cache, json);
         } catch (IOException e) {
@@ -158,6 +178,7 @@ public final class Installer {
 
     private Path installJava(String component) throws Exception {
         if (component == null) component = "java-runtime-gamma";
+        if (component.equals("jre-legacy")) component = "java-runtime-gamma"; // stare wersje + Fabric działają na 17
         String platform = switch (Dirs.os()) {
             case "windows" -> Dirs.arm64() ? "windows-arm64" : "windows-x64";
             case "osx" -> Dirs.arm64() ? "mac-os-arm64" : "mac-os";
@@ -169,7 +190,7 @@ public final class Installer {
         if (Dirs.os().equals("osx")) javaExe = home.resolve("jre.bundle/Contents/Home/bin/java");
         if (!deep && Files.exists(marker) && Files.exists(javaExe)) return javaExe;
 
-        p.update("Pobieram Javę 17…", 0.76);
+        p.update("Pobieram Javę (" + component + ")…", 0.76);
         Map<String, Object> all = Json.obj(Json.parse(Net.get(
                 "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json")));
         List<Object> entries = Json.arr(Json.obj(all, platform), component);
@@ -191,7 +212,7 @@ public final class Installer {
                 default -> { /* linki pomijamy */ }
             }
         }
-        runAll("Pobieram Javę 17", dls, 0.77, 0.95);
+        runAll("Pobieram Javę", dls, 0.77, 0.95);
         for (Path x : exec) x.toFile().setExecutable(true);
         Files.writeString(marker, "ok");
         return javaExe;
@@ -200,9 +221,14 @@ public final class Installer {
     // ---------------------------------------------------------------- mody i pliki gry
 
     private void installGameFiles() throws IOException {
-        p.update("Kopiuję mody FajneJava…", 0.96);
-        Path mods = Dirs.GAME.resolve("mods");
+        Path mods = inst.mods();
         Files.createDirectories(mods);
+        Path servers = inst.dir().resolve("servers.dat");
+        if (!Files.exists(servers)) copyRes("/bundled/servers.dat", servers);
+        Path options = inst.dir().resolve("options.txt");
+        if (!Files.exists(options)) copyRes("/bundled/options.txt", options);
+        if (!inst.bundled) return;
+        p.update("Kopiuję mody FajneJava…", 0.96);
         List<String> bundled = new ArrayList<>();
         try (InputStream in = Installer.class.getResourceAsStream("/bundled/mods/list.txt")) {
             if (in != null) for (String l : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\\R"))
@@ -219,10 +245,6 @@ public final class Installer {
             Path out = mods.resolve(jar);
             if (!Files.exists(out) && !Files.exists(mods.resolve(jar + ".disabled"))) copyRes("/bundled/mods/" + jar, out);
         }
-        Path servers = Dirs.GAME.resolve("servers.dat");
-        if (!Files.exists(servers)) copyRes("/bundled/servers.dat", servers);
-        Path options = Dirs.GAME.resolve("options.txt");
-        if (!Files.exists(options)) copyRes("/bundled/options.txt", options);
     }
 
     public static boolean isBundled(String fileName) {

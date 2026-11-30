@@ -18,9 +18,17 @@ import java.util.Map;
 
 /** FajneJava - launcher Minecraft dla fajnemc.pl. */
 public final class Main extends JFrame {
-    public static final String VERSION = "1.2.1";
+    public static final String VERSION = "2.0.0";
 
     private final Settings settings = Settings.load();
+    private Instance current = Instance.get(settings.instance);
+    private final JComboBox<Instance> instanceBox = new JComboBox<>();
+    private final JLabel instanceInfo = Theme.label(" ", Font.PLAIN, 12.5f, Theme.MUTED);
+    private final JLabel heroTag = Theme.label("", Font.BOLD, 11.5f, new Color(0xC4B5FD));
+    private final JLabel heroSub = new JLabel();
+    private BrowsePanel modBrowse, packBrowse, shaderBrowse;
+    private final JLabel modsFor = Theme.label(" ", Font.PLAIN, 13f, Theme.MUTED);
+    private final JLabel shadersInstalled = Theme.label(" ", Font.PLAIN, 12.5f, Theme.MUTED);
     private Account account = Account.load();
     private final CardLayout cards = new CardLayout();
     private final JPanel content = new JPanel(cards);
@@ -76,18 +84,25 @@ public final class Main extends JFrame {
 
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(Theme.BG);
+        modBrowse = new BrowsePanel(Modrinth.Type.MOD, "Szukaj modów, np. sodium, minimapa, voice chat…", () -> current, null);
+        packBrowse = new BrowsePanel(Modrinth.Type.MODPACK, "Szukaj modpacków, np. keo optimized, fabulously optimized…", () -> current, this::packInstalled);
+        shaderBrowse = new BrowsePanel(Modrinth.Type.SHADER, "Szukaj shaderów, np. complementary, bsl, makeup…", () -> current, null);
         root.add(sidebar(), BorderLayout.WEST);
         content.setOpaque(false);
         content.add(playPage(), "play");
         content.add(modsPage(), "mods");
+        content.add(modpacksPage(), "modpacks");
+        content.add(shadersPage(), "shaders");
         content.add(skinsPage(), "skins");
-        content.add(settingsPage(), "settings");
+        content.add(scroll(settingsPage()), "settings");
         accountPage = new JPanel(new BorderLayout());
         accountPage.setOpaque(false);
         content.add(accountPage, "account");
         root.add(content, BorderLayout.CENTER);
         setContentPane(root);
         refreshAccount();
+        reloadInstances();
+        instanceChanged();
         int start = 0;
         try { start = Integer.parseInt(System.getProperty("fajnejava.page", "0")); } catch (Exception ignored) {}
         select(start);
@@ -133,7 +148,8 @@ public final class Main extends JFrame {
         sb.add(brand);
         sb.add(Box.createVerticalStrut(26));
 
-        String[][] items = {{"▶", "Graj", "play"}, {"▤", "Mody", "mods"}, {"✦", "Skiny", "skins"}, {"⚙", "Ustawienia", "settings"}, {"☺", "Konto", "account"}};
+        String[][] items = {{"▶", "Graj", "play"}, {"▤", "Mody", "mods"}, {"▣", "Modpacki", "modpacks"}, {"☀", "Shadery", "shaders"},
+                {"✦", "Skiny", "skins"}, {"⚙", "Ustawienia", "settings"}, {"☺", "Konto", "account"}};
         for (int i = 0; i < items.length; i++) {
             int idx = i;
             NavItem n = new NavItem(items[i][0], items[i][1], items[i][2], () -> select(idx));
@@ -154,7 +170,9 @@ public final class Main extends JFrame {
     private void select(int idx) {
         for (int i = 0; i < nav.size(); i++) nav.get(i).setSelected(i == idx);
         String card = nav.get(idx).card;
-        if (card.equals("mods")) reloadMods();
+        if (card.equals("mods")) { reloadMods(); if (browseTab) modBrowse.ensureLoaded(false); }
+        if (card.equals("modpacks")) packBrowse.ensureLoaded(false);
+        if (card.equals("shaders")) { reloadShaders(); shaderBrowse.ensureLoaded(false); }
         if (card.equals("account")) rebuildAccountPage();
         if (card.equals("skins")) { reloadSkins(); loadCurrentSkin(); }
         cards.show(content, card);
@@ -201,7 +219,7 @@ public final class Main extends JFrame {
     private final class AccountChip extends JComponent {
         AccountChip() {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            addMouseListener(new MouseAdapter() { @Override public void mouseClicked(MouseEvent e) { select(4); } });
+            addMouseListener(new MouseAdapter() { @Override public void mouseClicked(MouseEvent e) { select(6); } });
         }
         @Override public Dimension getPreferredSize() { return new Dimension(190, 52); }
         @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, 52); }
@@ -266,13 +284,13 @@ public final class Main extends JFrame {
         heroText.setOpaque(false);
         heroText.setLayout(new BoxLayout(heroText, BoxLayout.Y_AXIS));
         heroText.setBorder(new EmptyBorder(34, 32, 20, 260));
-        JLabel tag = Theme.label("MINECRAFT 1.20.2  ·  FABRIC", Font.BOLD, 11.5f, new Color(0xC4B5FD));
-        heroText.add(tag);
+        heroText.add(heroTag);
         heroText.add(Box.createVerticalStrut(8));
         heroText.add(hello);
         heroText.add(Box.createVerticalStrut(6));
-        heroText.add(Theme.label("<html>Gotowa paczka pod <b>fajnemc.pl</b>: Easyfajne (autorynek i auto-skup) + Fabric API.</html>",
-                Font.PLAIN, 13.5f, new Color(0xD6D0F0)));
+        heroSub.setFont(Theme.font(Font.PLAIN, 13.5f));
+        heroSub.setForeground(new Color(0xD6D0F0));
+        heroText.add(heroSub);
         hero.add(heroText, BorderLayout.CENTER);
         page.add(hero, BorderLayout.NORTH);
 
@@ -291,16 +309,30 @@ public final class Main extends JFrame {
         server.add(autoJoin);
         mid.add(server);
 
-        Theme.Card mods = new Theme.Card(18);
-        mods.setLayout(new BoxLayout(mods, BoxLayout.Y_AXIS));
-        mods.add(Theme.label("WBUDOWANE MODY", Font.BOLD, 11f, Theme.DIM));
-        mods.add(Box.createVerticalStrut(8));
-        mods.add(Theme.label("Easyfajne", Font.BOLD, 16f, Theme.TEXT));
-        mods.add(Theme.label("Autorynek, auto-skup, powiadomienia Discord", Font.PLAIN, 12.5f, Theme.MUTED));
-        mods.add(Box.createVerticalStrut(6));
-        mods.add(Theme.label("Fabric API", Font.BOLD, 16f, Theme.TEXT));
-        mods.add(Theme.label("W grze: prawy Shift lub /easyfajne menu", Font.PLAIN, 12.5f, Theme.MUTED));
-        mid.add(mods);
+        Theme.Card ver = new Theme.Card(18);
+        ver.setLayout(new BoxLayout(ver, BoxLayout.Y_AXIS));
+        ver.add(left(Theme.label("WERSJA GRY", Font.BOLD, 11f, Theme.DIM)));
+        ver.add(Box.createVerticalStrut(8));
+        instanceBox.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        instanceBox.setAlignmentX(LEFT_ALIGNMENT);
+        instanceBox.addActionListener(e -> {
+            Instance i = (Instance) instanceBox.getSelectedItem();
+            if (i != null && !i.id.equals(current.id)) { current = i; settings.instance = i.id; settings.save(); instanceChanged(); }
+        });
+        ver.add(instanceBox);
+        ver.add(Box.createVerticalStrut(6));
+        ver.add(left(instanceInfo));
+        ver.add(Box.createVerticalStrut(10));
+        JPanel vbtns = new JPanel(new GridLayout(1, 3, 6, 0));
+        vbtns.setOpaque(false);
+        vbtns.add(new Theme.Btn("+ Nowa", Theme.CARD_HOVER, Theme.ACCENT, Theme.TEXT, 10, 12.5f, this::newInstance));
+        vbtns.add(new Theme.Btn("⚡ Keo FPS", Theme.CARD_HOVER, Theme.ACCENT, Theme.TEXT, 10, 12.5f, this::addKeo));
+        vbtns.add(new Theme.Btn("Usuń", Theme.CARD_HOVER, Theme.RED, Theme.MUTED, 10, 12.5f, this::deleteInstance));
+        vbtns.setAlignmentX(LEFT_ALIGNMENT);
+        vbtns.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        vbtns.setPreferredSize(new Dimension(300, 34));
+        ver.add(vbtns);
+        mid.add(ver);
         JPanel midWrap = new JPanel(new BorderLayout());
         midWrap.setOpaque(false);
         midWrap.add(mid, BorderLayout.NORTH);
@@ -376,15 +408,22 @@ public final class Main extends JFrame {
                         throw new InterruptedException();
                     }
                 }
-                Installer.Spec spec = new Installer(this::setStatus, false).install();
+                Instance inst = current;
+                Installer.Spec spec = new Installer(inst, this::setStatus, false).install();
                 List<String> cmd = GameLauncher.command(spec, account, settings);
-                Path log = Dirs.GAME.resolve("logs").resolve("fajnejava-launcher.log");
+                Path log = inst.dir().resolve("logs").resolve("fajnejava-launcher.log");
                 Files.createDirectories(log.getParent());
-                ProcessBuilder pb = new ProcessBuilder(cmd).directory(Dirs.GAME.toFile());
+                ProcessBuilder pb = new ProcessBuilder(cmd).directory(inst.dir().toFile());
                 pb.redirectErrorStream(true);
                 pb.redirectOutput(log.toFile());
                 Process proc = pb.start();
                 setStatus("Gra uruchomiona - miłej gry!", 1);
+                DiscordRpc rpc = settings.discordRpc ? DiscordRpc.connect(settings.discordAppId.trim()) : null;
+                if (rpc != null) {
+                    boolean server = settings.autoJoin && inst.bundled;
+                    rpc.setActivity(server ? "Gra na fajnemc.pl" : "Minecraft " + inst.mc,
+                            inst.name + " · Minecraft " + inst.mc, System.currentTimeMillis());
+                }
                 SwingUtilities.invokeLater(() -> playBtn.setText("GRA DZIAŁA"));
                 if (settings.showConsole) SwingUtilities.invokeLater(() -> new ConsoleWindow(log).setVisible(true));
                 if (settings.closeOnLaunch) {
@@ -393,6 +432,7 @@ public final class Main extends JFrame {
                 }
                 long start = System.currentTimeMillis();
                 int code = proc.waitFor();
+                if (rpc != null) rpc.close();
                 if (code != 0 && System.currentTimeMillis() - start < 120_000) {
                     String tail = tail(log, 25);
                     SwingUtilities.invokeLater(() -> {
@@ -431,11 +471,6 @@ public final class Main extends JFrame {
 
     private final CardLayout modsCards = new CardLayout();
     private final JPanel modsBody = new JPanel(modsCards);
-    private final JPanel browseList = new JPanel();
-    private final JTextField searchField = new JTextField();
-    private final JLabel browseStatus = Theme.label(" ", Font.PLAIN, 12.5f, Theme.MUTED);
-    private final java.util.Map<String, Image> iconCache = new java.util.concurrent.ConcurrentHashMap<>();
-    private int browseOffset = 0;
     private boolean browseTab = false;
     private JPanel modsTabs;
 
@@ -448,47 +483,25 @@ public final class Main extends JFrame {
         JPanel titles = new JPanel(new GridLayout(2, 1));
         titles.setOpaque(false);
         titles.add(Theme.label("Mody", Font.BOLD, 24f, Theme.TEXT));
-        titles.add(Theme.label("Mody dla Fabric 1.20.2 z Modrinth - jednym kliknięciem.", Font.PLAIN, 13f, Theme.MUTED));
+        titles.add(modsFor);
         head.add(titles, BorderLayout.CENTER);
         modsTabs = Theme.row(6);
         head.add(modsTabs, BorderLayout.EAST);
         rebuildModsTabs();
         page.add(head, BorderLayout.NORTH);
 
-        // --- zainstalowane
         JPanel installed = new JPanel(new BorderLayout(0, 10));
         installed.setOpaque(false);
         installed.add(Theme.row(8,
                 new Theme.Btn("Odśwież", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f, this::reloadMods),
                 new Theme.Btn("Otwórz folder modów", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f,
-                        () -> openFolder(Dirs.GAME.resolve("mods")))), BorderLayout.NORTH);
+                        () -> openFolder(current.mods()))), BorderLayout.NORTH);
         modsList.setOpaque(false);
         modsList.setLayout(new BoxLayout(modsList, BoxLayout.Y_AXIS));
         installed.add(scroll(modsList), BorderLayout.CENTER);
         modsBody.setOpaque(false);
         modsBody.add(installed, "installed");
-
-        // --- przeglądaj Modrinth
-        JPanel browse = new JPanel(new BorderLayout(0, 10));
-        browse.setOpaque(false);
-        JPanel bar = new JPanel(new BorderLayout(8, 0));
-        bar.setOpaque(false);
-        searchField.putClientProperty("JTextField.placeholderText", "Szukaj modów, np. sodium, minimapa, shadery…");
-        searchField.putClientProperty("JTextField.showClearButton", true);
-        searchField.setPreferredSize(new Dimension(0, 36));
-        searchField.addActionListener(e -> search(true));
-        bar.add(searchField, BorderLayout.CENTER);
-        bar.add(new Theme.Btn("Szukaj", Theme.ACCENT, Theme.ACCENT_HOVER, Color.WHITE, 12, 13.5f, () -> search(true)), BorderLayout.EAST);
-        JPanel top = new JPanel(new BorderLayout(0, 6));
-        top.setOpaque(false);
-        top.add(bar, BorderLayout.NORTH);
-        top.add(browseStatus, BorderLayout.SOUTH);
-        browse.add(top, BorderLayout.NORTH);
-        browseList.setOpaque(false);
-        browseList.setLayout(new BoxLayout(browseList, BoxLayout.Y_AXIS));
-        browse.add(scroll(browseList), BorderLayout.CENTER);
-        modsBody.add(browse, "browse");
-
+        modsBody.add(modBrowse, "browse");
         page.add(modsBody, BorderLayout.CENTER);
         return page;
     }
@@ -507,12 +520,21 @@ public final class Main extends JFrame {
         browseTab = browse;
         rebuildModsTabs();
         modsCards.show(modsBody, browse ? "browse" : "installed");
-        if (browse && browseList.getComponentCount() == 0) search(true);
-        if (!browse) reloadMods();
+        if (browse) modBrowse.ensureLoaded(false); else reloadMods();
     }
 
-    private static JScrollPane scroll(JComponent c) {
-        JPanel holder = new JPanel(new BorderLayout());
+    /** Panel przewijany w pionie, dopasowany do szerokości okna. */
+    private static final class WidthPanel extends JPanel implements Scrollable {
+        WidthPanel() { super(new BorderLayout()); }
+        public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        public int getScrollableUnitIncrement(Rectangle r, int o, int d) { return 18; }
+        public int getScrollableBlockIncrement(Rectangle r, int o, int d) { return r.height - 40; }
+        public boolean getScrollableTracksViewportWidth() { return true; }
+        public boolean getScrollableTracksViewportHeight() { return false; }
+    }
+
+    static JScrollPane scroll(JComponent c) {
+        JPanel holder = new WidthPanel();
         holder.setOpaque(false);
         holder.add(c, BorderLayout.NORTH);
         JScrollPane sp = new JScrollPane(holder);
@@ -520,154 +542,214 @@ public final class Main extends JFrame {
         sp.getViewport().setOpaque(false);
         sp.setBorder(null);
         sp.getVerticalScrollBar().setUnitIncrement(18);
+        sp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         return sp;
-    }
-
-    private void search(boolean fresh) {
-        if (fresh) { browseOffset = 0; browseList.removeAll(); browseList.revalidate(); browseList.repaint(); }
-        String q = searchField.getText().trim();
-        browseStatus.setForeground(Theme.MUTED);
-        browseStatus.setText(q.isEmpty() ? "Najpopularniejsze mody dla Fabric 1.20.2…" : "Szukam „" + q + "”…");
-        int offset = browseOffset;
-        new Thread(() -> {
-            try {
-                List<Modrinth.Hit> hits = Modrinth.search(q, offset);
-                SwingUtilities.invokeLater(() -> {
-                    // usuń stary przycisk "Pokaż więcej"
-                    int n = browseList.getComponentCount();
-                    if (n > 0 && browseList.getComponent(n - 1) instanceof JPanel last && "more".equals(last.getName())) browseList.remove(n - 1);
-                    for (Modrinth.Hit h : hits) { browseList.add(modCard(h)); browseList.add(Box.createVerticalStrut(8)); }
-                    browseOffset += hits.size();
-                    if (hits.size() == 20) {
-                        JPanel more = Theme.row(0, new Theme.Btn("Pokaż więcej", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f, () -> search(false)));
-                        more.setName("more");
-                        more.setAlignmentX(LEFT_ALIGNMENT);
-                        browseList.add(more);
-                    }
-                    browseStatus.setText(browseOffset == 0 ? "Nic nie znaleziono dla Fabric 1.20.2." :
-                            (q.isEmpty() ? "Najpopularniejsze mody" : "Wyniki dla „" + q + "”") + " · Fabric 1.20.2 · źródło: modrinth.com");
-                    browseList.revalidate();
-                    browseList.repaint();
-                });
-            } catch (Exception e) {
-                SwingUtilities.invokeLater(() -> {
-                    browseStatus.setForeground(Theme.RED);
-                    browseStatus.setText("Nie udało się połączyć z Modrinth: " + e.getMessage());
-                });
-            }
-        }, "modrinth-search").start();
-    }
-
-    private JComponent modCard(Modrinth.Hit h) {
-        Theme.Card c = new Theme.Card(16);
-        c.setLayout(new BorderLayout(14, 0));
-        c.setAlignmentX(LEFT_ALIGNMENT);
-        c.setMaximumSize(new Dimension(Integer.MAX_VALUE, 84));
-        c.setPreferredSize(new Dimension(100, 84));
-        JComponent icon = new JComponent() {
-            @Override public Dimension getPreferredSize() { return new Dimension(52, 52); }
-            @Override protected void paintComponent(Graphics g0) {
-                Graphics2D g = (Graphics2D) g0.create(); Theme.aa(g);
-                int y = (getHeight() - 52) / 2;
-                Image img = h.iconUrl() == null ? null : iconCache.get(h.iconUrl());
-                g.setClip(new java.awt.geom.RoundRectangle2D.Float(0, y, 52, 52, 14, 14));
-                if (img != null) g.drawImage(img, 0, y, 52, 52, null);
-                else {
-                    g.setColor(Theme.CARD_HOVER); g.fillRect(0, y, 52, 52);
-                    g.setColor(Theme.MUTED); g.setFont(Theme.font(Font.BOLD, 20f));
-                    String t = h.title().substring(0, 1).toUpperCase();
-                    FontMetrics fm = g.getFontMetrics();
-                    g.drawString(t, (52 - fm.stringWidth(t)) / 2, y + (52 - fm.getHeight()) / 2 + fm.getAscent());
-                }
-                g.dispose();
-            }
-        };
-        if (h.iconUrl() != null && !iconCache.containsKey(h.iconUrl())) {
-            new Thread(() -> {
-                try {
-                    BufferedImage img = ImageIO.read(URI.create(h.iconUrl()).toURL());
-                    if (img != null) { iconCache.put(h.iconUrl(), img.getScaledInstance(104, 104, Image.SCALE_SMOOTH)); icon.repaint(); }
-                } catch (Exception ignored) {}
-            }, "icon").start();
-        }
-        c.add(icon, BorderLayout.WEST);
-        JPanel txt = new JPanel();
-        txt.setOpaque(false);
-        txt.setLayout(new BoxLayout(txt, BoxLayout.Y_AXIS));
-        JLabel title = Theme.label("<html><b>" + esc(h.title()) + "</b> <span style='color:#8C8CA0'>od " + esc(h.author())
-                + "</span> <span style='color:#5C5C70'>&nbsp;·&nbsp; ⬇ " + Modrinth.formatDownloads(h.downloads()) + "</span></html>",
-                Font.PLAIN, 14.5f, Theme.TEXT);
-        String d = h.description() == null ? "" : h.description();
-        if (d.length() > 120) d = d.substring(0, 117) + "…";
-        txt.add(title);
-        txt.add(Box.createVerticalStrut(3));
-        txt.add(Box.createVerticalGlue());
-        txt.add(Theme.label(d, Font.PLAIN, 12.5f, Theme.MUTED));
-        txt.add(Box.createVerticalGlue());
-        c.add(txt, BorderLayout.CENTER);
-
-        JPanel right = new JPanel(new GridBagLayout());
-        right.setOpaque(false);
-        if ("P7dR8mSH".equals(h.id())) {
-            Theme.Btn b = new Theme.Btn("✓ W paczce", Theme.CARD_HOVER, Theme.CARD_HOVER, Theme.GREEN, 12, 13f, null);
-            b.setPreferredSize(new Dimension(122, 36));
-            right.add(b);
-            c.add(right, BorderLayout.EAST);
-            return c;
-        }
-        boolean inst = Modrinth.isInstalled(h.id());
-        Theme.Btn btn = new Theme.Btn(inst ? "Usuń" : "Zainstaluj",
-                inst ? Theme.CARD_HOVER : Theme.ACCENT, inst ? Theme.RED : Theme.ACCENT_HOVER, Color.WHITE, 12, 13f, null);
-        btn.setPreferredSize(new Dimension(122, 36));
-        Runnable[] act = new Runnable[1];
-        act[0] = () -> {
-            btn.setEnabled(false);
-            boolean installedNow = Modrinth.isInstalled(h.id());
-            btn.setText(installedNow ? "Usuwam…" : "Instaluję…");
-            new Thread(() -> {
-                try {
-                    if (installedNow) {
-                        Modrinth.uninstall(h.id());
-                        SwingUtilities.invokeLater(() -> { btn.setText("Zainstaluj"); btn.setColors(Theme.ACCENT, Theme.ACCENT_HOVER); });
-                    } else {
-                        List<String> files = Modrinth.install(h.id());
-                        SwingUtilities.invokeLater(() -> {
-                            btn.setText("Usuń");
-                            btn.setColors(Theme.CARD_HOVER, Theme.RED);
-                            browseStatus.setForeground(Theme.GREEN);
-                            browseStatus.setText("Zainstalowano: " + String.join(", ", files));
-                        });
-                    }
-                } catch (Exception e) {
-                    SwingUtilities.invokeLater(() -> {
-                        btn.setText(installedNow ? "Usuń" : "Zainstaluj");
-                        browseStatus.setForeground(Theme.RED);
-                        browseStatus.setText(h.title() + ": " + e.getMessage());
-                    });
-                } finally {
-                    SwingUtilities.invokeLater(() -> btn.setEnabled(true));
-                }
-            }, "modrinth-install").start();
-        };
-        setAction(btn, act[0]);
-        right.add(btn);
-        c.add(right, BorderLayout.EAST);
-        return c;
-    }
-
-    private static void setAction(Theme.Btn b, Runnable r) {
-        b.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) { if (b.isEnabled()) r.run(); }
-        });
     }
 
     private static String esc(String s) {
         return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
+    // ================================================================= Modpacki i Shadery
+
+    private JComponent modpacksPage() {
+        JPanel page = new JPanel(new BorderLayout(0, 14));
+        page.setOpaque(false);
+        page.setBorder(new EmptyBorder(26, 28, 22, 28));
+        JPanel titles = new JPanel(new GridLayout(2, 1));
+        titles.setOpaque(false);
+        titles.add(Theme.label("Modpacki", Font.BOLD, 24f, Theme.TEXT));
+        titles.add(Theme.label("Każdy modpack instaluje się jako osobna wersja gry - wybierzesz ją na ekranie Graj.", Font.PLAIN, 13f, Theme.MUTED));
+        page.add(titles, BorderLayout.NORTH);
+        page.add(packBrowse, BorderLayout.CENTER);
+        return page;
+    }
+
+    private void packInstalled(Instance i) {
+        current = i;
+        settings.instance = i.id;
+        settings.save();
+        reloadInstances();
+        instanceChanged();
+    }
+
+    private JComponent shadersPage() {
+        JPanel page = new JPanel(new BorderLayout(0, 14));
+        page.setOpaque(false);
+        page.setBorder(new EmptyBorder(26, 28, 22, 28));
+        JPanel head = new JPanel(new BorderLayout());
+        head.setOpaque(false);
+        JPanel titles = new JPanel(new GridLayout(3, 1));
+        titles.setOpaque(false);
+        titles.add(Theme.label("Shadery", Font.BOLD, 24f, Theme.TEXT));
+        titles.add(Theme.label("Instalacja shadera sama doda Iris i Sodium. W grze: Opcje → Wideo → Shadery.", Font.PLAIN, 13f, Theme.MUTED));
+        titles.add(shadersInstalled);
+        head.add(titles, BorderLayout.CENTER);
+        head.add(Theme.row(0, new Theme.Btn("Otwórz folder shaderów", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f,
+                () -> openFolder(current.shaders()))), BorderLayout.EAST);
+        page.add(head, BorderLayout.NORTH);
+        page.add(shaderBrowse, BorderLayout.CENTER);
+        return page;
+    }
+
+    private void reloadShaders() {
+        List<String> names = new ArrayList<>();
+        try {
+            if (Files.isDirectory(current.shaders())) try (var st = Files.list(current.shaders())) {
+                st.forEach(p -> names.add(p.getFileName().toString().replaceAll("\\.zip$", "")));
+            }
+        } catch (Exception ignored) {}
+        shadersInstalled.setText(names.isEmpty() ? "Brak zainstalowanych shaderów w wersji „" + current.name + "”."
+                : "Zainstalowane (" + current.name + "): " + String.join(", ", names));
+    }
+
+    // ================================================================= Wersje (instancje)
+
+    private void reloadInstances() {
+        instanceBox.removeAllItems();
+        for (Instance i : Instance.list()) {
+            instanceBox.addItem(i);
+            if (i.id.equals(current.id)) instanceBox.setSelectedItem(i);
+        }
+    }
+
+    private void instanceChanged() {
+        heroSub.setText(current.bundled
+                ? "<html>Gotowa paczka pod <b>fajnemc.pl</b>: Easyfajne (autorynek i auto-skup) + Fabric API.</html>"
+                : "<html>Wersja <b>" + esc(current.name) + "</b> · własne mody, światy i shadery.</html>");
+        heroTag.setText("MINECRAFT " + current.mc + "  ·  FABRIC" + (current.pack != null ? "  ·  " + current.pack.toUpperCase() : ""));
+        int mods = 0;
+        try { if (Files.isDirectory(current.mods())) try (var st = Files.list(current.mods())) { mods = (int) st.filter(p -> p.toString().endsWith(".jar")).count(); } }
+        catch (Exception ignored) {}
+        instanceInfo.setText(current.bundled ? "Easyfajne + Fabric API · " + mods + " modów · serwer fajnemc.pl"
+                : mods + " modów" + (current.pack != null ? " · modpack " + current.pack : ""));
+        modsFor.setText("Mody dla wersji: " + current.name + " (Minecraft " + current.mc + ", Fabric)");
+        if (instanceBox.getSelectedItem() == null || !((Instance) instanceBox.getSelectedItem()).id.equals(current.id)) reloadInstances();
+        modBrowse.ensureLoaded(true);
+        shaderBrowse.ensureLoaded(true);
+        reloadMods();
+        reloadShaders();
+    }
+
+    private void newInstance() {
+        JDialog d = new JDialog(this, "Nowa wersja gry", true);
+        JPanel root = new JPanel();
+        root.setBackground(Theme.BG);
+        root.setBorder(new EmptyBorder(20, 24, 20, 24));
+        root.setLayout(new BoxLayout(root, BoxLayout.Y_AXIS));
+        root.add(left(Theme.label("Nowa wersja gry", Font.BOLD, 18f, Theme.TEXT)));
+        root.add(Box.createVerticalStrut(4));
+        root.add(left(Theme.label("Osobny folder z własnymi modami, światami i shaderami.", Font.PLAIN, 12.5f, Theme.MUTED)));
+        root.add(Box.createVerticalStrut(14));
+        root.add(left(Theme.label("Wersja Minecraft", Font.BOLD, 13f, Theme.TEXT)));
+        JComboBox<String> versions = new JComboBox<>(new String[]{"Ładuję listę…"});
+        versions.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        versions.setAlignmentX(LEFT_ALIGNMENT);
+        root.add(versions);
+        root.add(Box.createVerticalStrut(10));
+        root.add(left(Theme.label("Nazwa", Font.BOLD, 13f, Theme.TEXT)));
+        JTextField name = new JTextField();
+        name.putClientProperty("JTextField.placeholderText", "np. Survival 1.21");
+        name.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        name.setAlignmentX(LEFT_ALIGNMENT);
+        root.add(name);
+        root.add(Box.createVerticalStrut(10));
+        JCheckBox keo = Theme.check("Dodaj od razu mody z Keo Optimized (więcej FPS)", true);
+        keo.setAlignmentX(LEFT_ALIGNMENT);
+        root.add(keo);
+        root.add(Box.createVerticalStrut(14));
+        JLabel st = Theme.label(" ", Font.PLAIN, 12.5f, Theme.MUTED);
+        Theme.Btn create = new Theme.Btn("Utwórz", Theme.ACCENT, Theme.ACCENT_HOVER, Color.WHITE, 12, 14f, null);
+        root.add(left(Theme.row(10, create, st)));
+        d.setContentPane(root);
+        d.setSize(460, 400);
+        d.setLocationRelativeTo(this);
+        new Thread(() -> {
+            try {
+                List<String> v = Installer.fabricGameVersions();
+                SwingUtilities.invokeLater(() -> {
+                    versions.removeAllItems();
+                    for (String x : v) versions.addItem(x);
+                });
+            } catch (Exception e) {
+                SwingUtilities.invokeLater(() -> st.setText("Brak internetu: " + e.getMessage()));
+            }
+        }, "versions").start();
+        create.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                String mc = (String) versions.getSelectedItem();
+                if (mc == null || mc.startsWith("Ładuję")) return;
+                String n = name.getText().trim().isEmpty() ? "Minecraft " + mc : name.getText().trim();
+                create.setEnabled(false);
+                st.setText("Tworzę…");
+                boolean withKeo = keo.isSelected();
+                new Thread(() -> {
+                    try {
+                        Instance i = Instance.create(n, mc, null, null);
+                        SwingUtilities.invokeLater(() -> st.setText("Instaluję Fabric API…"));
+                        Modrinth.install(i, Modrinth.FABRIC_API);
+                        String keoMsg = "";
+                        if (withKeo) {
+                            try {
+                                Modrinth.addKeoOptimized(i, (t, f) -> SwingUtilities.invokeLater(() -> st.setText("Keo: " + t)));
+                            } catch (Exception ex) { keoMsg = " (Keo: " + ex.getMessage() + ")"; }
+                        }
+                        String km = keoMsg;
+                        SwingUtilities.invokeLater(() -> {
+                            d.dispose();
+                            packInstalled(i);
+                            setStatus("Utworzono wersję „" + n + "”" + km + ". Kliknij GRAJ, aby pobrać grę.", 0);
+                        });
+                    } catch (Exception ex) {
+                        SwingUtilities.invokeLater(() -> { st.setText("Błąd: " + ex.getMessage()); create.setEnabled(true); });
+                    }
+                }, "create-instance").start();
+            }
+        });
+        d.setVisible(true);
+    }
+
+    private void addKeo() {
+        if (running) return;
+        running = true;
+        playBtn.setEnabled(false);
+        Instance i = current;
+        new Thread(() -> {
+            try {
+                List<String> got = Modrinth.addKeoOptimized(i, this::setStatus);
+                setStatus("Dodano Keo Optimized do „" + i.name + "”: " + got.size() + " modów", 1);
+                SwingUtilities.invokeLater(this::instanceChanged);
+            } catch (Exception e) {
+                setStatus("Keo Optimized: " + e.getMessage(), 0);
+            } finally {
+                running = false;
+                SwingUtilities.invokeLater(() -> playBtn.setEnabled(true));
+            }
+        }, "keo").start();
+    }
+
+    private void deleteInstance() {
+        if (current.bundled) {
+            JOptionPane.showMessageDialog(this, "Głównej wersji FajneJava nie można usunąć.", "FajneJava", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (JOptionPane.showConfirmDialog(this, "Usunąć wersję „" + current.name + "” razem z jej modami i światami?",
+                "Usuń wersję", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return;
+        try {
+            current.delete();
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, e.getMessage());
+        }
+        current = Instance.defaultInstance();
+        settings.instance = current.id;
+        settings.save();
+        reloadInstances();
+        instanceChanged();
+    }
+
     private void reloadMods() {
         modsList.removeAll();
-        Path dir = Dirs.GAME.resolve("mods");
+        Path dir = current.mods();
         List<Path> files = new ArrayList<>();
         try {
             Files.createDirectories(dir);
@@ -694,8 +776,9 @@ public final class Main extends JFrame {
             txt.setOpaque(false);
             String pretty = n.replace(".disabled", "").replace(".jar", "");
             txt.add(Theme.label(pretty, Font.BOLD, 14f, on ? Theme.TEXT : Theme.DIM));
-            txt.add(Theme.label(Installer.isBundled(n) ? "wbudowany w FajneJava" : "własny mod", Font.PLAIN, 11.5f,
-                    Installer.isBundled(n) ? Theme.ACCENT_HOVER : Theme.MUTED));
+            boolean bundledMod = current.bundled && Installer.isBundled(n);
+            txt.add(Theme.label(bundledMod ? "wbudowany w FajneJava" : "mod", Font.PLAIN, 11.5f,
+                    bundledMod ? Theme.ACCENT_HOVER : Theme.MUTED));
             row.add(txt, BorderLayout.CENTER);
             JCheckBox cb = Theme.check(on ? "Włączony" : "Wyłączony", on);
             cb.addActionListener(e -> {
@@ -708,11 +791,11 @@ public final class Main extends JFrame {
                 reloadMods();
             });
             JPanel actions = Theme.row(8, cb);
-            if (!Installer.isBundled(n)) {
+            if (!bundledMod) {
                 actions.add(new Theme.Btn("Usuń", Theme.CARD_HOVER, Theme.RED, Theme.TEXT, 10, 12.5f, () -> {
                     try {
                         Files.deleteIfExists(f);
-                        Modrinth.forgetFile(n);
+                        Modrinth.forgetFile(current, n);
                     } catch (Exception ex) {
                         JOptionPane.showMessageDialog(this, "Nie można usunąć: " + ex.getMessage());
                     }
@@ -1023,6 +1106,37 @@ public final class Main extends JFrame {
         page.add(opts);
         page.add(Box.createVerticalStrut(14));
 
+        Theme.Card dc = new Theme.Card(18);
+        dc.setLayout(new BoxLayout(dc, BoxLayout.Y_AXIS));
+        dc.setMaximumSize(new Dimension(Integer.MAX_VALUE, 170));
+        dc.setAlignmentX(LEFT_ALIGNMENT);
+        JCheckBox rpc = Theme.check("Pokazuj na Discordzie, że grasz w FajneJava", settings.discordRpc);
+        rpc.setAlignmentX(LEFT_ALIGNMENT);
+        rpc.addActionListener(e -> { settings.discordRpc = rpc.isSelected(); settings.save(); });
+        dc.add(rpc);
+        dc.add(Box.createVerticalStrut(8));
+        JPanel idRow = new JPanel(new BorderLayout(10, 0));
+        idRow.setOpaque(false);
+        idRow.setAlignmentX(LEFT_ALIGNMENT);
+        idRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        idRow.add(Theme.label("Application ID:", Font.PLAIN, 13f, Theme.TEXT), BorderLayout.WEST);
+        JTextField appId = new JTextField(settings.discordAppId);
+        appId.putClientProperty("JTextField.placeholderText", "np. 1312345678901234567");
+        appId.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            void upd() { settings.discordAppId = appId.getText().trim(); settings.save(); }
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { upd(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { upd(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { upd(); }
+        });
+        idRow.add(appId, BorderLayout.CENTER);
+        dc.add(idRow);
+        dc.add(Box.createVerticalStrut(8));
+        dc.add(left(Theme.label("<html><div style='width:560px'>Jednorazowo: discord.com/developers/applications → <b>New Application</b> o nazwie <b>FajneJava</b> → "
+                + "skopiuj <b>Application ID</b>. W <i>Rich Presence → Art Assets</i> dodaj obrazek o nazwie <b>logo</b>. "
+                + "Status działa, gdy Discord jest włączony na tym komputerze.</div></html>", Font.PLAIN, 12f, Theme.MUTED)));
+        page.add(dc);
+        page.add(Box.createVerticalStrut(14));
+
         page.add(left(Theme.row(10,
                 new Theme.Btn("Otwórz folder gry", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f, () -> openFolder(Dirs.GAME)),
                 new Theme.Btn("Napraw instalację", Theme.CARD, Theme.CARD_HOVER, Theme.TEXT, 12, 13f, this::repair))));
@@ -1218,6 +1332,24 @@ public final class Main extends JFrame {
         System.out.println("Skiny w bibliotece: " + Skins.library().size());
         Path notch = Skins.fromPlayer("Notch");
         System.out.println("Skin po nicku: " + notch.getFileName() + " ok=" + (Skins.validate(notch) != null));
+        Instance def = Instance.defaultInstance();
+        List<String> keo = Modrinth.addKeoOptimized(def, (t, f) -> {});
+        System.out.println("Keo Optimized dla 1.20.2: " + keo.size() + " modów: " + keo);
+        if (keo.isEmpty()) throw new IllegalStateException("Keo pusty");
+        List<Modrinth.Hit> sh = Modrinth.search(Modrinth.Type.SHADER, "", def.mc, 0);
+        System.out.println("Shadery: " + sh.stream().limit(4).map(Modrinth.Hit::title).toList());
+        List<String> shGot = Modrinth.installShader(def, sh.get(0).id());
+        System.out.println("Zainstalowano shader + Iris/Sodium: " + shGot);
+        List<Modrinth.Hit> packs = Modrinth.search(Modrinth.Type.MODPACK, "", null, 0);
+        System.out.println("Modpacki: " + packs.stream().limit(4).map(Modrinth.Hit::title).toList());
+        Instance kp = Modrinth.installModpack(Modrinth.KEO, "Keo Optimized", (t, f) -> {});
+        System.out.println("Modpack jako instancja: " + kp.name + " MC " + kp.mc + " loader " + kp.loaderVersion);
+        List<String> vers = Installer.fabricGameVersions();
+        System.out.println("Wersje Fabric: " + vers.size() + " np. " + vers.subList(0, Math.min(5, vers.size())));
+        Installer.Spec s2 = new Installer(kp, (t, f) -> {}, false).install();
+        System.out.println("Instancja modpacka gotowa: java=" + s2.java + " main=" + s2.mainClass);
+        DiscordRpc none = DiscordRpc.connect("123456789012345678");
+        System.out.println("Discord RPC (brak Discorda w CI): " + (none == null ? "brak połączenia - OK" : "połączono"));
         System.out.println("SELFTEST OK");
         Map.of(); // nic
     }
