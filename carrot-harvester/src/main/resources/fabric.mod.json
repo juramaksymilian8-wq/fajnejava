@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "carrotharvester",
+  "version": "${version}",
+  "name": "Carrot Harvester",
+  "description": "Gdy zobaczy dojrzałą marchewkę, podchodzi do niej i ją zbiera.",
+  "authors": ["you"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["pl.carrotharvester.CarrotHarvesterClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

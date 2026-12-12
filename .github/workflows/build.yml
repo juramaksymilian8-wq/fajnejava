@@ -4,6 +4,8 @@ on:
     paths-ignore:
       - 'desktop/**'
       - '.github/workflows/desktop.yml'
+      - 'carrot-harvester/**'
+      - '.github/workflows/carrot-harvester.yml'
   workflow_dispatch:
 permissions:
   contents: write
