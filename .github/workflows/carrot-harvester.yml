@@ -39,3 +39,17 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m "Carrot Harvester: zbudowany plik .jar"
           git push origin HEAD:${{ github.ref_name }}
+      - name: Krótki link – gałąź "mod" z plikiem carrot.jar
+        if: github.ref_type == 'branch'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          rm -rf "$RUNNER_TEMP/mod" && mkdir "$RUNNER_TEMP/mod"
+          cp build/libs/carrot-harvester-*[0-9].jar "$RUNNER_TEMP/mod/carrot.jar"
+          cd "$RUNNER_TEMP/mod"
+          git init -q -b mod
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add carrot.jar
+          git commit -q -m "Carrot Harvester (MC 1.21.4)"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" mod
