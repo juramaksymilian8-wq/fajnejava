@@ -3,7 +3,7 @@
   "id": "carrotharvester",
   "version": "${version}",
   "name": "Carrot Harvester",
-  "description": "Gdy zobaczy dojrzałą marchewkę, podchodzi do niej i ją zbiera.",
+  "description": "Gdy zobaczy dojrzałą marchewkę, podchodzi do niej, zbiera ją, sadzi nową i podnosi plony.",
   "authors": ["you"],
   "license": "MIT",
   "environment": "client",
