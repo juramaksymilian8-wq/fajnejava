@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "melonfarmer",
+  "version": "${version}",
+  "name": "Melon Farmer",
+  "description": "Podchodzi do widocznych arbuzów, zbiera je i liczy zysk. GUI pod klawiszem O.",
+  "authors": ["you"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["pl.melonfarmer.MelonFarmerClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "1.20.2",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}

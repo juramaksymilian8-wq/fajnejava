@@ -1,0 +1,37 @@
+name: Build Melon Farmer (mod MC 1.20.2)
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melon-farmer
+          path: build/libs/melon-farmer-*.jar
+      - name: Krótki link – gałąź "melon" z plikiem melon.jar
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          rm -rf "$RUNNER_TEMP/melon" && mkdir "$RUNNER_TEMP/melon"
+          cp build/libs/melon-farmer-*[0-9].jar "$RUNNER_TEMP/melon/melon.jar"
+          cd "$RUNNER_TEMP/melon"
+          git init -q -b melon
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add melon.jar
+          git commit -q -m "Melon Farmer (MC 1.20.2)"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" melon
