@@ -1,0 +1,37 @@
+name: Build Farm Helper (mod MC 1.20.2)
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: farm-helper
+          path: build/libs/farm-helper-*.jar
+      - name: Krótki link – gałąź "farm" z plikiem farm.jar
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          rm -rf "$RUNNER_TEMP/farm" && mkdir "$RUNNER_TEMP/farm"
+          cp build/libs/farm-helper-*[0-9].jar "$RUNNER_TEMP/farm/farm.jar"
+          cd "$RUNNER_TEMP/farm"
+          git init -q -b farm
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add farm.jar
+          git commit -q -m "Farm Helper (MC 1.20.2)"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" farm
